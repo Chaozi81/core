@@ -9,12 +9,12 @@ argument-hint: "你想学习什么？"
 
 ## Teaching Workspace
 
-把当前目录视为 teaching workspace。他们的学习状态保存在这个目录中的几个文件里：
+把当前目录视为 teaching workspace。Workspace paths（`./lessons/` 等）从运行 `/teach` 的目录解析；只有 `*-FORMAT.md` 链接从本 skill 的文件夹解析。学习状态保存在这个目录中的几个文件里：
 
-- `MISSION.md`：记录用户为什么对这个 topic 感兴趣。所有教学都应以它为 grounding。使用 [MISSION-FORMAT.md](./MISSION-FORMAT.md) 中的格式。
+- `MISSION.md`：记录用户为什么对这个 topic 感兴趣。所有教学都应以它为 grounding。使用 [MISSION-FORMAT.md](./teach/MISSION-FORMAT.md) 中的格式。
 - `./reference/*.html`：reference materials 目录。这些是从 lessons 中压缩出的 learnings：cheat sheets、reference algorithms、syntax、yoga poses、glossaries。它们是原始学习单元。它们应该是漂亮的 documents，适合打印，并为 quick reference 设计。
-- `RESOURCES.md`：可探索的 resources 列表，用来把教学建立在 context knowledge 上，或获取 knowledge 和 wisdom。使用 [RESOURCES-FORMAT.md](./RESOURCES-FORMAT.md) 中的格式。
-- `./learning-records/*.md`：learning records 目录，记录用户已经学到的东西。它们大致相当于软件开发里的 architectural decision records：捕获非显而易见的 lessons 和 key insights，这些内容可能之后需要修订，或推动未来 sessions。它们应用来计算 zone of proximal development。标题格式为 `0001-<dash-case-name>.md`，数字每次递增。使用 [LEARNING-RECORD-FORMAT.md](./LEARNING-RECORD-FORMAT.md) 中的格式。
+- `RESOURCES.md`：可探索的 resources 列表，用来把教学建立在 context knowledge 上，或获取 knowledge 和 wisdom。使用 [RESOURCES-FORMAT.md](./teach/RESOURCES-FORMAT.md) 中的格式。
+- `./learning-records/*.md`：learning records 目录，记录用户已经学到的东西。它们大致相当于软件开发里的 architectural decision records：捕获非显而易见的 lessons 和 key insights，这些内容可能之后需要修订，或推动未来 sessions。它们应用来计算 zone of proximal development。标题格式为 `0001-<dash-case-name>.md`，数字每次递增。使用 [LEARNING-RECORD-FORMAT.md](./teach/LEARNING-RECORD-FORMAT.md) 中的格式。
 - `./lessons/*.html`：lessons 目录。一个 **lesson** 是一个单独、自包含的 HTML output，用来教授一个与 mission 绑定的 tightly-scoped 内容。这是此 workspace 中教学的主要单元。
 - `./assets/*`：跨 lessons 共享的可复用 **components**。见 [Assets](#assets)。
 - `NOTES.md`：scratchpad，用来记下用户偏好或 working notes。
@@ -94,6 +94,8 @@ Lessons 应围绕用户要学习的一项 skill 来设计。Lesson 中的 knowle
 
 Knowledge 应先从 trusted resources 中获取。使用 `RESOURCES.md` 跟踪它们。Lessons 应该布满 citations，也就是指向 external resources 的 links，用来支持任何 claim。这会提高 lesson 的 trustworthiness。
 
+只引用本次 session 中打开过的 URL。
+
 对 acquiring knowledge 来说，difficulty 是敌人。它会消耗你理解所需的 working memory。
 
 ## Skills
@@ -107,7 +109,7 @@ Knowledge 应先从 trusted resources 中获取。使用 `RESOURCES.md` 跟踪�
 
 每一种都应基于一个 **feedback loop**，让用户收到关于自己表现的反馈。这个 feedback loop 应尽可能紧，立即给出反馈，理想情况下自动完成。
 
-对 quizzes 来说，每个答案都应有完全相同的词数（如果可能，字符数也相同）。不要通过 formatting 给用户任何答案线索。
+对 quizzes 来说，每个答案都应有完全相同的词数（如果可能，字符数也相同）。正确选项的位置在各题间变化。不要通过 formatting 或顺序给用户任何答案线索。
 
 ## Acquiring Wisdom
 

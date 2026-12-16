@@ -5,7 +5,9 @@ argument-hint: "下一个会话将用于什么？"
 disable-model-invocation: true
 ---
 
-编写一份 handoff document，总结当前对话，让 fresh agent 能继续工作。保存到用户操作系统的临时目录，不要保存到当前 workspace。
+编写一份 handoff document，总结当前对话，让 fresh agent 能继续工作。保存到用户操作系统的临时目录（`$TMPDIR`，没有则 `/tmp`；Windows 用 `%TEMP%`）——不要保存到当前 workspace。
+
+文档开头写上撰写时的日期和时间，并提醒下一个 agent：所有这些说法在当时为真，但此后可能已经变化——基于任何状态（branches、PRs、issues）行动前先核查。
 
 在文档中包含 "suggested skills" section，建议下一个 agent 应调用哪些 skills。
 

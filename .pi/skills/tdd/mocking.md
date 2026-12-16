@@ -8,6 +8,8 @@
 - File system（有时）
 
 不要 mock：
+- Time/randomness
+
 
 - 你自己的 classes/modules
 - Internal collaborators
