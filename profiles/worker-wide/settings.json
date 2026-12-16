@@ -1,0 +1,21 @@
+{
+  "$schema": "https://pi.dev/schemas/settings.schema.json",
+  "defaultProvider": "workbuddy",
+  "defaultModel": "deepseek-v4.1-flash",
+  "defaultThinkingLevel": "xhigh",
+  "defaultTools": [
+    "read",
+    "bash",
+    "edit",
+    "write",
+    "grep",
+    "find",
+    "ls",
+    "+codemode",
+    "task_report"
+  ],
+  "hideThinkingBlock": true,
+  "extensions": [
+    "C:/self/learn/core/extensions/state-reporter.ts"
+  ]
+}

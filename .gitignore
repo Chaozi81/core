@@ -1,0 +1,8 @@
+state/
+tmp/
+.pi/auth.json
+.pi/models.json
+profiles/*/auth.json
+profiles/*/models.json
+pi-session-*.html
+profiles/*/sessions/

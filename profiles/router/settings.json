@@ -1,0 +1,22 @@
+{
+  "$schema": "https://pi.dev/schemas/settings.schema.json",
+  "defaultProvider": "workbuddy",
+  "defaultModel": "deepseek-v4.1-flash",
+  "defaultThinkingLevel": "low",
+  "defaultTools": [
+    "task_query",
+    "task_create",
+    "task_activate",
+    "task_check",
+    "feed_read",
+    "feed_archive",
+    "ask_user_question"
+  ],
+  "extensions": [
+    "C:/self/learn/core/extensions/router-tools.ts",
+    "C:/self/learn/core/extensions/pi-feed/index.ts"
+  ],
+  "skills": [],
+  "hideThinkingBlock": true,
+  "lastChangelogVersion": "1.10.0"
+}
