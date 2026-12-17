@@ -1,6 +1,6 @@
 # core
 
-分层任务路由器：按任务类型用不同 pi profile 运行（路由层 + 工作层 wide / narrow），任务状态落在文件里，不在会话里。
+分层任务路由器：按任务类型用不同 pi profile 运行（路由层 + 工作层 worker-wide），任务状态落在文件里，不在会话里。
 
 ## 目录
 
@@ -13,7 +13,7 @@
 | `extensions/router-tools.ts` | router 的任务工具：task_query / task_create / task_activate / task_check |
 | `extensions/state-reporter.ts` | worker 的 task_report 工具（写 report.md + done + pi-feed internal 事件） |
 | `extensions/pi-feed/` | 事件源实现 + pi-feed 扩展（仅 router 加载） |
-| `profiles/<name>/` | 三套 per-定位 `--agent-dir`：`settings.json` 是各 profile 唯一差异，另含 `APPEND_SYSTEM.md`、硬链接的 auth/models；新建方法见 `profiles/README.md` |
+| `profiles/<name>/` | 两套 per-定位 `--agent-dir`（router / worker-wide）：`settings.json` 是各 profile 唯一差异，另含 `APPEND_SYSTEM.md`、硬链接的 auth/models；新建方法见 `profiles/README.md` |
 | `.pi/` | 共享 auth/models、slash 命令模板（`prompts/Core_init.md`） |
 | `.pi/prompts/Core_init.md` | `/Core_init`：在新工作区初始化本项目的步骤 |
 | `docs/spec/routing-design.md` | 设计文档 |
@@ -27,10 +27,11 @@
 | 层 | profile | 职责 |
 | --- | --- | --- |
 | 路由层 | `router` | 收单、查重、分类、派发、收尾；事件入口是 pi-feed |
-| 工作层 wide | `worker-wide` | 设计、跨文件重构、调研、集成 |
-| 工作层 narrow | `worker-narrow` | 单点修复、明确改法、小改动 |
+| 工作层 | `worker-wide` | 设计、跨文件重构、调研、集成，以及单点修复（唯一 worker profile） |
 
-模型统一 `workbuddy/deepseek-v4.1-flash`；thinking 分别 low / xhigh / low。
+模型统一 `workbuddy/deepseek-v4.1-flash`；thinking：router low、worker-wide xhigh。
+
+> 2026-12-17 起 `worker-narrow` 已删除：只保留最强的 `worker-wide`，以后需要再生成（见 `profiles/README.md`）。任务的 `kind` 仍可写 `wide|narrow`，`narrow` 只是标签，实际都派给 `worker-wide`。
 
 ## 快速开始
 

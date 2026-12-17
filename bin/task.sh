@@ -2,7 +2,7 @@
 # task.sh — 任务表唯一读写入口（文件状态机）
 #
 # 用法: task.sh <命令> [参数...]
-#   create --task-file <path> [--kind wide|narrow|router] [--profile <name>]
+#   create --task-file <path> [--kind wide|narrow] [--profile <name>]
 #          [--hash <sha256>] [--parent <id>] [--cwd <path>] [--source <s>]
 #   query --hash <sha256>            命中 active 任务: 输出 id<TAB>status, 退出 0; 无命中退出 1
 #   list [--status <s>] [--parent <id>] [--active]   输出 JSON 行
@@ -141,10 +141,11 @@ cmd_create() {
 
   case "$kind" in
     wide)   [ -n "$profile" ] || profile="worker-wide" ;;
-    narrow) [ -n "$profile" ] || profile="worker-narrow" ;;
+    narrow) [ -n "$profile" ] || profile="worker-wide" ;;
     router) [ -n "$profile" ] || profile="router" ;;
-    *) die_usage "create: kind 必须是 wide|narrow|router" ;;
+    *) die_usage "create: kind 必须是 wide|narrow" ;;
   esac
+  case "$profile" in worker-wide|router) ;; *) die "未知 profile: $profile" ;; esac
 
   local body; body="$(cat "$task_file")"
   [ -n "$hash" ] || hash="$(sha256 "$source"$'\0'"$body")"
@@ -268,7 +269,7 @@ cmd_set_profile() {
   local id="${1-}" profile="${2-}"
   [ -n "$id" ] && [ -n "$profile" ] || die_usage "set-profile <id> <profile>"
   require_task "$id"
-  case "$profile" in worker-wide|worker-narrow|router) ;; *) die "未知 profile: $profile" ;; esac
+  case "$profile" in worker-wide|router) ;; *) die "未知 profile: $profile" ;; esac
   meta_set "$id" profile "\"$profile\""
 }
 

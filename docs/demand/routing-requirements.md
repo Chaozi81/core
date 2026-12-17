@@ -23,7 +23,7 @@
    - 迁入 `extensions/pi-feed/`，不再作为独立项目；router 携带这个能力
 
 5. **配置隔离方式**
-   - 用 `--agent-dir` + profile（router / worker-wide / worker-narrow）
+   - 用 `--agent-dir` + profile（router / worker-wide；narrow 已裁掉）
    - 初始提示词统一放 `APPEND_SYSTEM.md`（不覆盖系统默认 SYSTEM.md）；profile 目录除 `settings.json` 外继承 `.pi/`
    - 扩展按 profile 显式装载，不能全员共享
    - 模型统一 `workbuddy/deepseek-v4.1-flash`

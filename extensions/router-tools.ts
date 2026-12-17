@@ -86,14 +86,14 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "task_create",
     label: "Task Create",
-    description: "新建任务（写 task.md + meta.json）。profile 省略时按 kind 自动填：wide→worker-wide，narrow→worker-narrow。",
+    description: "新建任务（写 task.md + meta.json）。profile 省略时统一为 worker-wide（唯一 worker profile）。",
     parameters: Type.Object({
       kind: StringEnum(["wide", "narrow"] as const),
       task: Type.String({ description: "任务原始描述（写入 task.md）" }),
       brief: Type.String({
         description: "给 worker 的简报：目标、验收标准、报告路径、边界。写入 brief.md",
       }),
-      profile: Type.Optional(StringEnum(["worker-wide", "worker-narrow"] as const)),
+      profile: Type.Optional(StringEnum(["worker-wide"] as const)),
       parent_id: Type.Optional(Type.String({ description: "挂到父任务下" })),
       cwd: Type.Optional(Type.String({ description: "worker 工作目录，默认当前目录" })),
       source: Type.Optional(Type.String({ description: "来源标识，默认 user" })),

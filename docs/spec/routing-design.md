@@ -6,14 +6,13 @@
 | --- | --- | --- | --- |
 | 路由层 | router | 收单、查重、分层、派发、收尾 | 每个事件落到一个任务 id 或明确答复，并归档 |
 | 工作层 wide | worker-wide | 设计、跨文件重构、调研、集成 | report.md 落盘 + 回传 |
-| 工作层 narrow | worker-narrow | 单点修复、明确改法、小改动 | 同左 |
 
 router 只持有任务工具和事件工具；worker 只持有自己那类活需要的工具。分类与复用判断归 LLM，不写规则表。
 
 ## 任务流
 
 1. **收单** — router 的事件入口是 pi-feed：注入【pi-feed 待处理】→ `feed_read` 读正文；用户直接输入走同一套逻辑。
-   查重：`task_query {hash}`；无命中再 `task_query {active:true}` 拿活跃任务，由 router 判断复用、挂父任务、还是新建。分层：设计、多文件、调研 → wide；单点修复、明确改法 → narrow。
+   查重：`task_query {hash}`；无命中再 `task_query {active:true}` 拿活跃任务，由 router 判断复用、挂父任务、还是新建。分层：设计、多文件、调研 → wide；单点修复、明确改法 → narrow（kind 仅作标签，均派给 worker-wide）。
    **完活标准**：任务有 id，或明确落到已有任务（父子关系已 link）；brief.md 已写目标、验收标准、报告路径、边界。
 2. **派发** — `task_activate {id}`：`set-status activated` → `spawn-worker.sh <id>` → `running`。spawn 失败回 `failed`，stderr 给用户。
    **完活标准**：spawn 返回 `ok:true`。
@@ -45,17 +44,19 @@ task.sh 命令：`create / query / list / get / set-status / set-profile / link-
 
 ## profile 与启动
 
-| | router | worker-wide | worker-narrow |
-| --- | --- | --- | --- |
-| 模型 | 便宜快，thinking low | 最强，xhigh/max | 中等快，low/medium |
-| tools | task_*、feed_read、feed_archive、ask_user_question | read, bash, edit, write, grep, find, ls, +codemode | read, edit, write, grep, find, ls（要跑测试才加 bash） |
-| skills | 无 | 全量 | 任务相关 1–2 个 |
-| MCP | 关 | 按需 | 关 |
-| session | 保存 | 保存 | --no-session |
+| | router | worker-wide |
+| --- | --- | --- |
+| 模型 | 便宜快，thinking low | 最强，xhigh/max |
+| tools | task_*、feed_read、feed_archive、ask_user_question | read, bash, edit, write, grep, find, ls, +codemode |
+| skills | 无 | 全量 |
+| MCP | 关 | 按需 |
+| session | 保存 | 保存 |
 
-- 三 profile 在 `~/.pi/profiles/`，骨架在 `core/profiles/`；auth.json、models.json 从 `~/.pi/agent/` 复制或硬链接。
+> 2026-12-17 起 `worker-narrow` 已删除，只保留 `worker-wide`（最强）；新 worker profile 以后按需生成。
+
+- 两 profile 在 `~/.pi/profiles/`，骨架在 `core/profiles/`；auth.json、models.json 从 `~/.pi/agent/` 复制或硬链接。
 - `bin/start-router.sh`：固定 `--agent-dir <profiles>/router --no-context-files`，其余参数透传。
-- `bin/spawn-worker.sh <id>`：读 meta → 组 prompt（task.md + brief.md + 回传指令块 → prompt.md）→ herdr tab（label = task-id）→ `pi --agent-dir <profile>`（narrow 加 `--no-session`）@prompt.md → 输出单行 JSON。`SPAWN_FALLBACK=direct` 前台直启。
+- `bin/spawn-worker.sh <id>`：读 meta → 组 prompt（task.md + brief.md + 回传指令块 → prompt.md）→ herdr tab（label = task-id）→ `pi --agent-dir <profile>` @prompt.md → 输出单行 JSON。`SPAWN_FALLBACK=direct` 前台直启。
 
 ### 接管
 

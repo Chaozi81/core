@@ -2,7 +2,14 @@ state/
 tmp/
 .pi/auth.json
 .pi/models.json
+.pi/models-store.json
+.pi/jobs.json
 profiles/*/auth.json
 profiles/*/models.json
+profiles/*/models-store.json
+profiles/*/jobs.json
 pi-session-*.html
 profiles/*/sessions/
+profiles/*/npm/
+profiles/*/git/
+profiles/*/bin/

@@ -16,6 +16,6 @@
   ],
   "hideThinkingBlock": true,
   "extensions": [
-    "C:/self/learn/core/extensions/state-reporter.ts"
+    "../../extensions/state-reporter.ts"
   ]
 }

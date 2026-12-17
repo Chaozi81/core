@@ -13,8 +13,8 @@
     "ask_user_question"
   ],
   "extensions": [
-    "C:/self/learn/core/extensions/router-tools.ts",
-    "C:/self/learn/core/extensions/pi-feed/index.ts"
+    "../../extensions/router-tools.ts",
+    "../../extensions/pi-feed/index.ts"
   ],
   "skills": [],
   "hideThinkingBlock": true,

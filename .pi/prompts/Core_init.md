@@ -3,19 +3,26 @@ description: 在新工作区初始化 core 项目（profile 接线、依赖检�
 argument-hint: "[--check-only]"
 ---
 在本工作区初始化本项目的可运行状态。工作区 = core 仓库根（含 `bin/`、`profiles/`、`extensions/`）。
+脚本同时支持 Linux/macOS 与 Windows(Git Bash)；下面的命令默认 POSIX，Windows 差异随步骤标出。
 
 ## 步骤
 
-1. **查环境** — 确认 `node --version >= 22`、`pi --version`、`git --version` 可用；在 Windows 上确认 Git Bash 位于 `C:/Program Files/Git/bin/bash.exe`。
+1. **查环境** — 确认 `node --version >= 22`、`pi --version`、`git --version`、`bash --version` 可用；在 Windows 上确认 Git Bash 位于 `C:/Program Files/Git/bin/bash.exe`。
    **完成标准**：四项都有输出，缺项列出缺什么。
 
-2. **查仓库** — `ls bin profiles extensions`，确认 `bin/task.sh`、`bin/start-router.sh`、`bin/spawn-worker.sh`、`bin/pi-feed.sh` 可执行，`profiles/{router,worker-wide,worker-narrow}/settings.json` 与 `APPEND_SYSTEM.md` 存在。
+2. **查仓库** — `ls bin profiles extensions`，确认 `bin/task.sh`、`bin/start-router.sh`、`bin/spawn-worker.sh`、`bin/pi-feed.sh`、`extensions/pi-feed/bin/pi-feed.sh` 可执行（`test -x`；缺则 `chmod +x`），`profiles/{router,worker-wide}/settings.json` 与 `APPEND_SYSTEM.md` 存在。
    **完成标准**：文件齐全且可执行；缺的补或报。
 
-3. **接 auth / models** — 从 `~/.pi/agent/auth.json`、`~/.pi/agent/models.json` 为每个 profile 建硬链接（`ln`，Windows 失败则 `cp`）到 `profiles/<name>/`，并同步到 `.pi/`。
-   **完成标准**：三个 profile 下各有 auth.json、models.json，`pi --agent-dir <profile> --list-models` 能列出模型。
+3. **接 auth / models / 运行态文件** — 从 `~/.pi/agent/` 为每个 profile（router、worker-wide）建**硬链接**（`ln -f`，同分区失败则 `cp`）到 `profiles/<name>/`，并同步到 `.pi/`，四份文件：
+   - `auth.json`（凭证）
+   - `models.json`（模型目录）
+   - `models-store.json`（模型运行时状态）
+   - `jobs.json`（jobs 扩展配置）
+   路径解析统一用 `$HOME/.pi/agent`（Windows Git Bash 下 `$HOME` = `C:/Users/<user>`，不要写死盘符）。
+   **同步模型**：读取 `~/.pi/agent/settings.json` 的 `defaultProvider` / `defaultModel`，把 `profiles/*/settings.json` 与 `.pi/settings.json` 的这两项统一改成同样的值（保留各 profile 原有的 `defaultThinkingLevel`、`defaultTools`、`extensions` 等字段，只改模型两项）。用 `node -e` 读写 JSON，避免手改格式。
+   **完成标准**：每个 profile 与 `.pi/` 下各有上述四份文件且与源同 inode（`stat -c %i` 或 `ls -li` 验证）；`profiles/*/settings.json` 与 `.pi/settings.json` 的 `defaultProvider` / `defaultModel` 全部等于 `~/.pi/agent/settings.json` 的值；`pi --agent-dir <profile> --list-models` 能列出模型。
 
-4. **建状态目录** — `mkdir -p state/tasks tmp`，确认 `.gitignore` 覆盖 `state/`、`tmp/`、`.pi/auth.json`、`.pi/models.json`、`profiles/*/auth.json`、`profiles/*/models.json`。
+4. **建状态目录** — `mkdir -p state/tasks tmp`，确认 `.gitignore` 覆盖 `state/`、`tmp/`、`.pi/auth.json`、`.pi/models.json`、`.pi/models-store.json`、`.pi/jobs.json`、`profiles/*/auth.json`、`profiles/*/models.json`、`profiles/*/models-store.json`、`profiles/*/jobs.json`、`profiles/*/sessions/`。
    **完成标准**：目录存在、git status 不显示敏感文件。
 
 5. **自检任务表** — `bin/task.sh create --kind narrow --task-file <临时文件> --source init` → `get` → `set-status activated` → `set-status running` → `set-status done` 不报错（done 需先 write-report，可跳过）。

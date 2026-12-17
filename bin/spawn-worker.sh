@@ -9,12 +9,12 @@
 #   1. 读 state/tasks/<id>/meta.json（profile/cwd）
 #   2. 已验证 gate：status 必须是 queued|activated（或 --reattach 下 running）
 #   3. 组 prompt = task.md + brief.md + 强制报告指令块 → state/tasks/<id>/prompt.md
-#   4. herdr tab create → herdr agent start（pi --agent-dir <profile> --no-session ...）
+#   4. herdr tab create → herdr agent start（pi --agent-dir <profile> ...）
 #   5. task.sh set-status running
 #   6. 输出单行 JSON {ok, task_id, tab_id, pane_id, agent}
 #
 # 重复启动 / 会话关闭后重启:
-#   - worker 的 pi session 是 --no-session（不写会话历史），状态权威在文件状态机
+#   - 状态权威在文件状态机（不是 pi session 历史）
 #   - worker 中断后状态停在 running（进程死了没人写 done）
 #   - `--reattach` 检查 herdr 里该 tab/pane 是否还有 pi 进程:
 #       存活 → 复用该 tab，不重复起（打印原 tab/pane）
@@ -186,11 +186,8 @@ PROFILE_WIN="$(to_win "$PROFILE_DIR")"
 PROMPT_WIN="$(to_win "$PROMPT_FILE")"
 CWD_WIN="$(to_win "$CWD")"
 
-# worker 参数：profile 隔离；narrow 不加会话（设计 §5.1），wide 保留默认
+# worker 参数：profile 隔离；仅 worker-wide（唯一 worker profile）保留默认会话
 CHILD_ARGS=(--agent-dir "$PROFILE_WIN")
-case "$PROFILE" in
-  worker-narrow) CHILD_ARGS+=(--no-session) ;;
-esac
 CHILD_ARGS+=("@$PROMPT_WIN")
 
 # --- herdr 不可用时的兜底 ---------------------------------------------------

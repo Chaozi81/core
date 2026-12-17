@@ -19,7 +19,7 @@
    - 相同任务 → 复用，不新建
    - 已有任务的子步骤/补充 → 新建带 `parent_id`
    - 无关 → 新建
-   - `kind`：设计 / 跨文件 / 调研 / 接口变更 → wide；单点修复 / 明确改法 / 小改动 → narrow
+   - `kind`：设计 / 跨文件 / 调研 / 接口变更 → wide；单点修复 / 明确改法 / 小改动 → narrow（两者都由 worker-wide 执行，narrow 仅作任务标签）
    **完成标准**：定下 reuse 或 新建 + kind。
 4. **建单** — `task_create {kind, task, brief, parent_id?, cwd?}` 得 id。brief 必须写：目标、验收标准、报告路径、边界。
    **完成标准**：返回 id。
