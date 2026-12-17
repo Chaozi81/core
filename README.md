@@ -13,6 +13,7 @@
 | `extensions/router-tools.ts` | router 的任务工具：task_query / task_create / task_activate / task_check |
 | `extensions/state-reporter.ts` | worker 的 task_report 工具（写 report.md + done + pi-feed internal 事件） |
 | `extensions/pi-feed/` | 事件源实现 + pi-feed 扩展（仅 router 加载） |
+| `extensions/pi-self/` | `/loadout` 工具/技能 loadout 管理 + 启动预设链 + 工具定义覆盖（源码、测试、文档、LICENSE、package.json 全部归 core git 管理；`~/.pi/agent/extensions/pi-self` 是指向此目录的符号链接） |
 | `profiles/<name>/` | 两套 per-定位 `--agent-dir`（router / worker-wide）：`settings.json` 是各 profile 唯一差异，另含 `APPEND_SYSTEM.md`、硬链接的 auth/models；新建方法见 `profiles/README.md` |
 | `.pi/` | 共享 auth/models、slash 命令模板（`prompts/Core_init.md`） |
 | `.pi/prompts/Core_init.md` | `/Core_init`：在新工作区初始化本项目的步骤 |
@@ -76,3 +77,5 @@ bin/pi-feed.sh add --trust internal --source <task-id> --task "worker 完成: ..
 - `state/`、`tmp/`、auth/models 已被 `.gitignore` 排除；`asset/` 已移除（pi-feed 并入 `extensions/`）
 - `--agent-dir` 不会自动共享 auth/models → 每个 profile 需硬链或复制
 - `extensions/pi-feed` 只被 `profiles/router/settings.json` 加载；worker 只写不读
+- `extensions/pi-self` 的配置读当前 agent 目录（`--agent-dir` / `PI_CODING_AGENT_DIR`，默认 `~/.pi/agent`）下的 `loadout.json` / `loadout-profiles.json` / `loadout-config.json`；不再读 `PI_LOADOUT` 环境变量
+- `extensions/pi-self` 测试：`node --import ./extensions/pi-self/tests/hooks.mjs --test extensions/pi-self/tests/*.test.ts`

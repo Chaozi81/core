@@ -1,0 +1,17 @@
+{
+  "name": "pi-self",
+  "version": "0.1.0",
+  "description": "Pi loadout extension: /loadout tool and skill management + startup preset chain + tool definition overrides.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  }
+}

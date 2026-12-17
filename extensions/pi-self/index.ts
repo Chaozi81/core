@@ -1,9 +1,8 @@
 // node:fs —— 文件读写与目录创建
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os"; // 获取用户主目录
 import { basename, join } from "node:path"; // 路径拼接与目录名提取
 import type { ExtensionAPI, ExtensionContext, Skill, ToolInfo } from "@earendil-works/pi-coding-agent";
-import { DynamicBorder, formatSkillsForPrompt } from "@earendil-works/pi-coding-agent";
+import { DynamicBorder, formatSkillsForPrompt, getAgentDir } from "@earendil-works/pi-coding-agent";
 import {
   Container, // 容器：垂直堆叠多个 UI 组件
   fuzzyMatch, // 模糊匹配：用于搜索过滤
@@ -15,16 +14,23 @@ import {
   type SettingItem, // 设置列表条目类型
   type SettingsListTheme, // 设置列表主题样式
 } from "@earendil-works/pi-tui";
-import { overrideToolDefinitionsInPayload, overrideToolSnippets, resolveDescription, type ToolOverride } from "./overrides";
+import { overrideToolDefinitionsInPayload, overrideToolSnippets, resolveDescription, type ToolOverride } from "./overrides.ts";
 
-// 全局默认 loadout 的持久化文件路径（~/.pi/agent/loadout.json）
-const GLOBAL_LOADOUT_PATH = join(homedir(), ".pi", "agent", "loadout.json");
-// 用户预设配置文件路径（~/.pi/agent/loadout-profiles.json）
-const PROFILES_PATH = join(homedir(), ".pi", "agent", "loadout-profiles.json");
-// 扩展配置文件路径（~/.pi/agent/loadout-config.json），独立于 loadout.json / loadout-profiles.json
-const LOADOUT_CONFIG_PATH = join(homedir(), ".pi", "agent", "loadout-config.json");
-// 启动预设环境变量名：PI_LOADOUT=<预设名>
-const STARTUP_PRESET_ENV = "PI_LOADOUT";
+// 三个配置文件均位于当前 agent 目录（--agent-dir / PI_CODING_AGENT_DIR，默认 ~/.pi/agent）。
+// 路径必须每次动态解析：pi 在模块加载之后才应用 --agent-dir（写入 PI_CODING_AGENT_DIR），
+// 在模块顶层缓存会读到错误的目录。
+// 全局默认 loadout 的持久化文件：<agent-dir>/loadout.json
+function globalLoadoutPath(): string {
+  return join(getAgentDir(), "loadout.json");
+}
+// 用户预设配置文件：<agent-dir>/loadout-profiles.json
+function profilesPath(): string {
+  return join(getAgentDir(), "loadout-profiles.json");
+}
+// 扩展配置文件：<agent-dir>/loadout-config.json，独立于 loadout.json / loadout-profiles.json
+function loadoutConfigPath(): string {
+  return join(getAgentDir(), "loadout-config.json");
+}
 // 预设名称校验规则：以字母或数字开头，1-64 位，可含字母/数字/点/下划线/短横线
 const PROFILE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -201,20 +207,13 @@ export function parseLoadoutConfig(raw: string): LoadoutConfig {
 }
 
 
-// 启动预设解析：环境变量 > 目录名映射。仅查用户预设（file.profiles）；
+// 启动预设解析：目录名映射。仅查用户预设（file.profiles）；
 // 未命中或指向不存在的预设返回 undefined，由调用方走默认链并提示。
 export function resolveStartupProfile(
-  envPreset: string | undefined,
   dirName: string,
   file: ProfilesFile,
 ): { name: string; tools: string[]; skills: string[] } | undefined {
-  // 0. 环境变量（最高优先；空白视为未提供）
-  const envName = envPreset?.trim();
-  if (envName) {
-    const profile = file.profiles[envName];
-    if (profile) return { name: envName, tools: profile.enabledTools, skills: profile.enabledSkills };
-  }
-  // 1. 目录名映射（basename 精确匹配）
+  // 目录名映射（basename 精确匹配）
   const dirPreset = file.dirPresets?.[dirName];
   if (dirPreset) {
     const profile = file.profiles[dirPreset];
@@ -456,7 +455,7 @@ export default function loadoutExtension(pi: ExtensionAPI) {
   // 读取用户预设配置文件；文件不存在或解析失败时返回空结构
   function readProfilesFile(): ProfilesFile {
     try {
-      const parsed = JSON.parse(readFileSync(PROFILES_PATH, "utf8")) as Partial<ProfilesFile>;
+      const parsed = JSON.parse(readFileSync(profilesPath(), "utf8")) as Partial<ProfilesFile>;
       const profiles: Record<string, Profile> = {};
       if (parsed && typeof parsed === "object" && parsed.profiles && typeof parsed.profiles === "object") {
         for (const [name, value] of Object.entries(parsed.profiles)) {
@@ -501,12 +500,12 @@ export default function loadoutExtension(pi: ExtensionAPI) {
 
   // 写入用户预设配置文件：键按字母序排序保证输出稳定
   function writeProfilesFile(file: ProfilesFile) {
-    mkdirSync(join(homedir(), ".pi", "agent"), { recursive: true }); // 确保目录存在
+    mkdirSync(getAgentDir(), { recursive: true }); // 确保目录存在
     const ordered: ProfilesFile = { profiles: {} };
     if (file.defaultProfile) ordered.defaultProfile = file.defaultProfile;
     if (file.dirPresets && Object.keys(file.dirPresets).length > 0) ordered.dirPresets = file.dirPresets;
     for (const name of Object.keys(file.profiles).sort()) ordered.profiles[name] = file.profiles[name];
-    writeFileSync(PROFILES_PATH, `${JSON.stringify(ordered, null, 2)}\n`, "utf8");
+    writeFileSync(profilesPath(), `${JSON.stringify(ordered, null, 2)}\n`, "utf8");
   }
 
   // 生成当前内存状态的快照（用于保存预设）
@@ -558,7 +557,7 @@ export default function loadoutExtension(pi: ExtensionAPI) {
   // 读取全局默认 loadout（loadout.json）；文件不存在或解析失败返回 undefined
   function readGlobalLoadout(): StoredState | undefined {
     try {
-      return parseStoredState(JSON.parse(readFileSync(GLOBAL_LOADOUT_PATH, "utf8")));
+      return parseStoredState(JSON.parse(readFileSync(globalLoadoutPath(), "utf8")));
     } catch (error) {
       if ((error as { code?: string }).code === "ENOENT") return undefined;
       return undefined;
@@ -568,7 +567,7 @@ export default function loadoutExtension(pi: ExtensionAPI) {
   // 读取扩展配置文件；文件缺失或损坏时回退空结构（导出目录回退 cwd）
   function readLoadoutConfig(): LoadoutConfig {
     try {
-      return parseLoadoutConfig(readFileSync(LOADOUT_CONFIG_PATH, "utf8"));
+      return parseLoadoutConfig(readFileSync(loadoutConfigPath(), "utf8"));
     } catch {
       return {};
     }
@@ -576,8 +575,8 @@ export default function loadoutExtension(pi: ExtensionAPI) {
 
   // 写入全局默认 loadout
   function writeGlobalLoadout(state: StoredState) {
-    mkdirSync(join(homedir(), ".pi", "agent"), { recursive: true });
-    writeFileSync(GLOBAL_LOADOUT_PATH, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+    mkdirSync(getAgentDir(), { recursive: true });
+    writeFileSync(globalLoadoutPath(), `${JSON.stringify(state, null, 2)}\n`, "utf8");
   }
 
   // 集合差：next 中有而 previous 没有的元素（排序后返回）
@@ -664,7 +663,7 @@ export default function loadoutExtension(pi: ExtensionAPI) {
     const state = readGlobalLoadout();
     if (!state) {
       ctx.ui.notify(
-        `No saved default loadout found. Checked ${GLOBAL_LOADOUT_PATH}. Use Ctrl+S in /loadout to save one.`,
+        `No saved default loadout found. Checked ${globalLoadoutPath()}. Use Ctrl+S in /loadout to save one.`,
         "warning",
       );
       return undefined;
@@ -774,15 +773,14 @@ export default function loadoutExtension(pi: ExtensionAPI) {
     return lines.join("\n");
   }
 
-  // 会话启动时解析并应用预设：环境变量 > 目录名映射 > 默认链
+  // 会话启动时解析并应用预设：目录名映射 > 默认链
   function restoreFromGlobal(ctx?: ExtensionContext) {
     const state = readGlobalLoadout();
     const file = readProfilesFile();
-    const envPreset = process.env[STARTUP_PRESET_ENV];
     const dirName = basename(ctx?.cwd ?? process.cwd());
 
-    // 0/1 级：环境变量 / 目录名映射（仅用户预设）
-    const startup = resolveStartupProfile(envPreset, dirName, file);
+    // 0 级：目录名映射（仅用户预设）
+    const startup = resolveStartupProfile(dirName, file);
     if (startup) {
       enabledTools = normalizeEnabledTools(startup.tools);
       enabledSkills = normalizeEnabledSkills(startup.skills);
@@ -794,14 +792,9 @@ export default function loadoutExtension(pi: ExtensionAPI) {
 
     // 命中但指向无效预设 → 提示（不阻断启动）
     if (ctx) {
-      const envName = envPreset?.trim();
-      if (envName && !file.profiles[envName]) {
-        ctx.ui.notify(`Unknown loadout preset "${envName}" from ${STARTUP_PRESET_ENV}. Falling back.`, "warning");
-      } else {
-        const dirPreset = file.dirPresets?.[dirName];
-        if (dirPreset && !file.profiles[dirPreset]) {
-          ctx.ui.notify(`Unknown loadout preset "${dirPreset}" for directory "${dirName}". Falling back.`, "warning");
-        }
+      const dirPreset = file.dirPresets?.[dirName];
+      if (dirPreset && !file.profiles[dirPreset]) {
+        ctx.ui.notify(`Unknown loadout preset "${dirPreset}" for directory "${dirName}". Falling back.`, "warning");
       }
     }
 
@@ -1246,7 +1239,7 @@ export default function loadoutExtension(pi: ExtensionAPI) {
                 : preset.source === "default"
                   ? preset.profile
                     ? `${toolsCount}/${allToolNames().length} tools · ${skillsCount}/${allSkillNames().length} skills · saved global default · Space/Enter applies`
-                    : `No global default saved at ${GLOBAL_LOADOUT_PATH} · Ctrl+S saves one`
+                    : `No global default saved at ${globalLoadoutPath()} · Ctrl+S saves one`
                   : `${toolsCount}/${allToolNames().length} tools · ${skillsCount}/${allSkillNames().length} skills · built-in · Space/Enter applies`,
             // 当前正在使用的预设显示 active（有未保存修改时 active*）
             currentValue: currentProfileName === preset.name ? (isCurrentDirty() ? "active*" : "active") : preset.source,
