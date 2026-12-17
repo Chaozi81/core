@@ -3,18 +3,10 @@
   "defaultProvider": "workbuddy",
   "defaultModel": "deepseek-v4.1-flash",
   "defaultThinkingLevel": "low",
-  "defaultTools": [
-    "task_query",
-    "task_create",
-    "task_activate",
-    "task_check",
-    "feed_read",
-    "feed_archive",
-    "ask_user_question"
-  ],
   "extensions": [
     "../../extensions/router-tools.ts",
-    "../../extensions/pi-feed/index.ts"
+    "../../extensions/pi-feed/index.ts",
+    "../../extensions/pi-self/index.ts"
   ],
   "skills": [],
   "hideThinkingBlock": true,

@@ -19,7 +19,7 @@ argument-hint: "[--check-only]"
    - `models-store.json`（模型运行时状态）
    - `jobs.json`（jobs 扩展配置）
    路径解析统一用 `$HOME/.pi/agent`（Windows Git Bash 下 `$HOME` = `C:/Users/<user>`，不要写死盘符）。
-   **同步模型**：读取 `~/.pi/agent/settings.json` 的 `defaultProvider` / `defaultModel`，把 `profiles/*/settings.json` 与 `.pi/settings.json` 的这两项统一改成同样的值（保留各 profile 原有的 `defaultThinkingLevel`、`defaultTools`、`extensions` 等字段，只改模型两项）。用 `node -e` 读写 JSON，避免手改格式。
+   **同步模型**：读取 `~/.pi/agent/settings.json` 的 `defaultProvider` / `defaultModel`，把 `profiles/*/settings.json` 与 `.pi/settings.json` 的这两项统一改成同样的值（保留各 profile 原有的 `defaultThinkingLevel`、`extensions` 等字段，只改模型两项）。用 `node -e` 读写 JSON，避免手改格式。
    **完成标准**：每个 profile 与 `.pi/` 下各有上述四份文件且与源同 inode（`stat -c %i` 或 `ls -li` 验证）；`profiles/*/settings.json` 与 `.pi/settings.json` 的 `defaultProvider` / `defaultModel` 全部等于 `~/.pi/agent/settings.json` 的值；`pi --agent-dir <profile> --list-models` 能列出模型。
 
 4. **建状态目录** — `mkdir -p state/tasks tmp`，确认 `.gitignore` 覆盖 `state/`、`tmp/`、`.pi/auth.json`、`.pi/models.json`、`.pi/models-store.json`、`.pi/jobs.json`、`profiles/*/auth.json`、`profiles/*/models.json`、`profiles/*/models-store.json`、`profiles/*/jobs.json`、`profiles/*/sessions/`。

@@ -1,0 +1,13 @@
+{
+  "enabledTools": [
+    "read",
+    "bash",
+    "edit",
+    "write",
+    "grep",
+    "find",
+    "ls",
+    "codemode",
+    "task_report"
+  ]
+}

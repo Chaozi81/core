@@ -3,19 +3,9 @@
   "defaultProvider": "workbuddy",
   "defaultModel": "deepseek-v4.1-flash",
   "defaultThinkingLevel": "xhigh",
-  "defaultTools": [
-    "read",
-    "bash",
-    "edit",
-    "write",
-    "grep",
-    "find",
-    "ls",
-    "+codemode",
-    "task_report"
-  ],
   "hideThinkingBlock": true,
   "extensions": [
-    "../../extensions/state-reporter.ts"
+    "../../extensions/state-reporter.ts",
+    "../../extensions/pi-self/index.ts"
   ]
 }

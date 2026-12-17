@@ -1,0 +1,11 @@
+{
+  "enabledTools": [
+    "task_query",
+    "task_create",
+    "task_activate",
+    "task_check",
+    "feed_read",
+    "feed_archive",
+    "ask_user_question"
+  ]
+}
