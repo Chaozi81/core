@@ -1,7 +1,7 @@
 # profiles
 
 每个子目录是一个 `--agent-dir` profile，启动时 `pi --agent-dir profiles/<name>`。
-除 `settings.json` 外的文件都是共享/继承的（auth.json、models.json、models-store.json、jobs.json 硬链到 `.pi/`；`npm/`、`git/`、`bin/` 是指向 `~/.pi/agent/` 的目录链接；`APPEND_SYSTEM.md` 是追加提示词）。
+除 `settings.json` 外的文件都是共享/继承的（auth.json、models.json、models-store.json、jobs.json 硬链到 `.pi/`；`npm/`、`git/`、`bin/` 是指向 `~/.pi/agent/` 的目录链接；`APPEND_SYSTEM.md` 是追加提示词；`loadout.json` 是 pi-self 的工具白名单；`trust.json` 信任工作区根）。
 
 ## 内置 profile
 
@@ -69,6 +69,7 @@ done
 ## 约定
 
 - 每个 profile 必须有 `settings.json` 和 `APPEND_SYSTEM.md`；缺 `APPEND_SYSTEM.md` 启动时告警
+- 每个 profile 必须有 `trust.json`（信任工作区根，如 `{"C:\\\\self\\\\learn\\\\core": true}`）；缺了 pi 启动会停在 “Trust project folder?” 确认框，spawn 出的 worker 永远不干活
 - 不放 `extensions/` 子目录（避免 `--agent-dir` 自动发现把另一个 profile 的扩展也加载进来）
 - `auth.json` / `models.json` / `models-store.json` / `jobs.json` 从 `.pi/` 硬链；`npm/` `git/` `bin/` 目录链接到 `~/.pi/agent/`（pi 按 agentDir 找这些目录，不链接会重装/缺工具）
 - 扩展职责不混：router 只挂 `router-tools.ts` + `pi-feed/index.ts`；worker 只挂 `state-reporter.ts`；`pi-self/index.ts` 两者都挂（管工具白名单）

@@ -239,9 +239,12 @@ fi
 
 # --- 状态更新 ---------------------------------------------------------------
 if [ "$STATUS" != "running" ]; then
-  # 允许从 queued/activated/failed 走到 running：必要时先 reset→activated
+  # 允许从 queued/activated/failed 走到 running：必要时先补到 activated
   case "$STATUS" in
-    queued) ;;
+    queued)
+      "$TASK_SH" set-status "$TASK_ID" activated --note "spawn" >/dev/null \
+        || fail "status_update_failed" "无法置 activated（当前=$STATUS）"
+      ;;
     activated) ;;
     failed)
       "$TASK_SH" set-status "$TASK_ID" reset --note "spawn retry" >/dev/null || true

@@ -18,6 +18,7 @@ argument-hint: "[--check-only]"
    - `models.json`（模型目录）
    - `models-store.json`（模型运行时状态）
    - `jobs.json`（jobs 扩展配置）
+   另外每个 profile 需要 `trust.json`（信任工作区根，否则 pi 启动会弹 “Trust project folder?” 卡住，worker 永远不干活）：内容为 `{"<core 绝对路径>": true}`（JSON 键用双反斜杠，如 `C:\\self\\learn\\core`）。
    路径解析统一用 `$HOME/.pi/agent`（Windows Git Bash 下 `$HOME` = `C:/Users/<user>`，不要写死盘符）。
    **同步模型**：读取 `~/.pi/agent/settings.json` 的 `defaultProvider` / `defaultModel`，把 `profiles/*/settings.json` 与 `.pi/settings.json` 的这两项统一改成同样的值（保留各 profile 原有的 `defaultThinkingLevel`、`extensions` 等字段，只改模型两项）。用 `node -e` 读写 JSON，避免手改格式。
    **完成标准**：每个 profile 与 `.pi/` 下各有上述四份文件且与源同 inode（`stat -c %i` 或 `ls -li` 验证）；`profiles/*/settings.json` 与 `.pi/settings.json` 的 `defaultProvider` / `defaultModel` 全部等于 `~/.pi/agent/settings.json` 的值；`pi --agent-dir <profile> --list-models` 能列出模型。

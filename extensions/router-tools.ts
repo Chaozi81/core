@@ -125,7 +125,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "task_activate",
     label: "Task Activate",
-    description: "激活并派发任务：set-status activated → spawn-worker.sh → set-status running。spawn 失败回 failed。",
+    description: "激活并派发任务：set-status activated → spawn-worker.sh（成功后置 running）→ 确认 running。spawn 失败回 failed。",
     parameters: Type.Object({
       id: Type.String({ description: "任务 id" }),
     }),
@@ -153,8 +153,13 @@ export default function (pi: ExtensionAPI) {
         await run(pi, TASK_SH, ["set-status", id, "failed", "--note", "spawn failed"]);
         return fail(sp.stdout || sp.stderr, { id, spawn: sp.stdout, stderr: sp.stderr });
       }
-      const runr = await run(pi, TASK_SH, ["set-status", id, "running", "--note", "worker spawned"]);
-      if (runr.code !== 0) return fail(runr.stderr || runr.stdout, { id, spawn: sp.stdout });
+      // spawn-worker.sh 成功时已把状态写成 running；只在尚未 running 时补写（幂等，避免 running→running 非法迁移）
+      const after = await run(pi, TASK_SH, ["get", id, "--field", "status"]);
+      const afterStatus = after.code === 0 ? after.stdout.trim() : "";
+      if (afterStatus !== "running") {
+        const runr = await run(pi, TASK_SH, ["set-status", id, "running", "--note", "worker spawned"]);
+        if (runr.code !== 0) return fail(runr.stderr || runr.stdout, { id, spawn: sp.stdout });
+      }
       return ok(sp.stdout.trim(), { id, spawn: sp.stdout.trim() });
     },
   });
