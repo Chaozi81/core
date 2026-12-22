@@ -1,7 +1,7 @@
 # 任务线程与会话复用设计
 
 日期：2026-12-22
-状态：待批（访谈已完成，frontier 为空）
+状态：已确认（访谈已完成，frontier 为空，用户确认按此实现）
 
 ## 意图
 
@@ -72,13 +72,15 @@
 | --- | --- |
 | thread_id | 同目录名，也是 session id |
 | profile / cwd | 绑定值，创建后不变 |
-| status | `active`（有在途任务）\| `idle`（无在途任务）\| `tab_closed`（tab 已关，会话仍可续） |
-| tasks | 在途任务 id 列表（activated/running） |
+| status | `active`（有在途任务）\| `idle`（无在途任务）\| `tab_closed`（tab 已关，会话仍可续）；读时计算，见下 |
+| tasks | 挂到本 thread 的全部任务 id 列表（追加式，`thread.sh` 在 spawn 时追加） |
 | tab_id / pane_id / agent | 最近一次使用的 herdr 资源；tab 关闭后清空并记 `tab_closed_at` |
 | session_started | 是否已启动过 pi（决定首任务是初启还是续作） |
 | last_used_at | 挂任务时更新（毫秒），供 `task_query {threads:true}` 展示，不用于 TTL 计时 |
 
 thread 目录同样追加 `status.log`（`ts\tevent\tnote`），事件：`created / task_attached / task_started / task_done / tab_closed`。
+
+**status 不落盘为独立字段的权威**：`meta.json` 里的 `status`、`tasks` 的在途集合由 `thread.sh` 在读取时按 `tasks` 列表 + 各 task 的 `state/tasks/<id>/meta.json` 当前状态实时计算（`active` = 有 activated/running；`idle` = 全 done/failed/cancelled 且有 tab；`tab_closed` = 无在途且 tab 已关）。避免 `task.sh write-report` 与 thread meta 两边写导致漂移；`task.sh write-report` 不需要调 thread.sh。
 
 ### thread 操作入口：`bin/thread.sh`
 
@@ -94,14 +96,16 @@ thread 目录同样追加 `status.log`（`ts\tevent\tnote`），事件：`create
    - `running`（重复激活同一个任务）：查该 thread 的 pane 里 pi 是否活着；活着 → 返回 `thread_busy`（带在途任务）；已死 → 视为断线任务，自动在同一 thread 会话上重新拉起（`--session-id`，状态保持 running），不需要 reset。
    - `done|cancelled`：拒绝。
 3. 断线自愈检查：thread 上有 `running` 但 pi 已死的任务时，看 `report.md` 是否已存在：存在就按已回传处理（补 `done` + 补发 internal 事件）；不存在则拉起会话后注入「上个任务 <id> 没回传，先查 report.md 是否存在，不存在就重做或续做并 task_report」。
-4. 组 prompt：`state/tasks/<id>/prompt.md` = task.md + brief.md + 强制回传块（与现状同）。注入文本是**短指令**：指向 prompt.md 的路径并说明「新任务 <task-id>（续作）：读该文件执行，完成后 task_report {task_id}」，不重复粘贴全文。
+4. 组 prompt：`state/tasks/<id>/prompt.md` = task.md + brief.md + 强制回传块（与现状同）。
+   - **新进程启动**（含首次和 tab 关闭后的重启）一律 `@prompt.md` 传入完整 prompt。
+   - **活会话注入**（`herdr agent prompt`）用短指令：指向 prompt.md 的路径并说明「新任务 <task-id>（续作）：读该文件执行，完成后 task_report {task_id}」，不粘贴全文。
 5. 找 worker（按 thread）：
    - thread 记录 pane 且 `herdr agent list` 里该 pane 的 agent 仍在 → `herdr agent prompt <thread-id> "<短指令>"` 注入，不新建 tab（agent 正在工作时 pi 自动排队 followUp）。
    - pane 在但 agent 已退出 → 在同一 pane 用 `herdr agent start <thread-id> --kind pi --pane <pane> -- --agent-dir <profile> --session-id <thread-id> @<prompt>` 重新拉起。
    - 无 tab / pane 不在（被关或从没建过）→ `herdr tab create --label <thread-id>` → `agent start <thread-id> --kind pi --pane <pane> -- --agent-dir <profile> --session-id <thread-id> @<prompt>`。
    - tab label 与 herdr agent 名统一用 thread-id。
    - 注入/拉起失败 → 任务标 `failed`，stderr 原样给 router。
-6. 更新 thread meta：tab/pane/agent、status=active、tasks 追加、session_started=true、touch；task 状态照常推进（queued→activated→running）。
+6. 更新 thread meta：tab/pane/agent、tasks 追加、session_started=true、touch（status 由读取时计算，不写）；task 状态照常推进（queued→activated→running）。
 7. 首次启动与续作同一条命令（`--session-id <thread-id>`：会话已存在则续用，不存在则新建）。
 
 `SPAWN_FALLBACK=direct` 仍保留：前台直启 `pi --agent-dir <profile> --session-id <thread-id> @<prompt>`，thread 的 tab 字段为空。
@@ -110,10 +114,10 @@ thread 目录同样追加 `status.log`（`ts\tevent\tnote`），事件：`create
 
 新增 `extensions/thread-reaper.ts`，只装 worker-wide profile：
 
-- 会话启动读 `ctx.sessionManager.getSessionId()` = thread-id，在内存里记 `lastActivity = now`。
+- 会话启动读 `ctx.sessionManager.getSessionId()` = thread-id；自己的 tab 取环境变量 `HERDR_TAB_ID`（herdr 注入到 pane 环境），在内存里记 `lastActivity = now`。
 - 每 5 分钟 tick 一次（`setInterval`，`session_shutdown` 清掉）。
 - 每次会话进入空闲（`agent_settled`，包括用户直接在该 tab 输入、被注入新任务、工具回合）更新 `lastActivity = now`。**计时只在内存，不落盘**；进程重启重新给满 60 分钟。
-- tick 时：若 `now - lastActivity > TTL` 且 `ctx.isIdle()` 且 thread meta 里没有在途任务 → `herdr tab close <自己 tab>`，`thread.sh log <id> tab_closed` 并 `set status tab_closed`、清 tab/pane/agent 字段。忙碌期间绝不关。
+- tick 时：若 `now - lastActivity > TTL` 且 `ctx.isIdle()` 且 thread 的实际任务里没有在途任务 → `herdr tab close <自己 tab>`，`thread.sh log <id> tab_closed` 并清空 tab/pane/agent 字段、记 `tab_closed_at`（status 因此自然算出 `tab_closed`）。忙碌期间绝不关。
 - TTL 常量写在扩展文件顶部：`const THREAD_IDLE_TTL_MS = 60 * 60 * 1000;`（不读环境变量、不进 settings）。
 - 如果 pi 进程已退出（只剩 shell 的 tab），扩展随之消失，无人扫描 → 死 tab 不自动清，留人工关（已确认）。
 
