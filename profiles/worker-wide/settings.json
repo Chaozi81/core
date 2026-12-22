@@ -8,5 +8,6 @@
     "../../extensions/state-reporter.ts",
     "../../extensions/thread-reaper.ts",
     "../../extensions/pi-self/index.ts"
-  ]
+  ],
+  "lastChangelogVersion": "1.10.0"
 }

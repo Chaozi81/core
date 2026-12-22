@@ -9,6 +9,8 @@
 
 router 只持有任务工具和事件工具；worker 只持有自己那类活需要的工具。分类与复用判断归 LLM，不写规则表。
 
+**异步**：router 派发后立即结束本轮，不轮询 `task_check`/`task_query`；worker 完成后由 pi-feed internal 事件（`source`=任务 id）把 router 叫醒收尾。`task_check` 仅收尾时按需调一次。
+
 ## 任务流
 
 1. **收单** — router 的事件入口是 pi-feed：注入【pi-feed 待处理】→ `feed_read` 读正文；用户直接输入走同一套逻辑。
@@ -18,7 +20,7 @@ router 只持有任务工具和事件工具；worker 只持有自己那类活需
    **完活标准**：spawn 返回 `ok:true`。
 3. **回传** — worker 结束前写 `report.md`，跑 `task.sh write-report <id> --file report.md`。这条命令一次做完落盘、`done` 事件、pi-feed internal 事件（唯一回传通道）。
    **完活标准**：report.md 存在、status 是终态、router 收到 internal 事件。失败就重试或原样报错，不带着未落盘的结果结束。
-4. **收尾** — router 读报告向用户汇报；外部提问按 `reply_cmd` 原文回复；`feed_archive` 写 tags + summary。歧义用 `ask_user_question`。
+4. **收尾**（异步事件触发）— 派发后 router 立即结束本轮、不轮询；worker 回传的 pi-feed internal 事件（`source`=任务 id）到达才触发收尾：读报告向用户汇报；外部提问按 `reply_cmd` 原文回复；`feed_archive` 写 tags + summary。`task_check` 只在收尾时按需调一次看完整报告，不用于等待。歧义用 `ask_user_question`。
    **完活标准**：用户拿到结论，事件归档。
 
 ## 任务表

@@ -57,7 +57,7 @@ done
 
 每个 profile 一份 `loadout.json`，只列 `enabledTools`（`enabledSkills` 省略 = 不过滤技能）：
 
-- `profiles/router/loadout.json`：`task_query` `task_create` `task_activate` `task_check` `feed_read` `feed_archive` `ask_user_question`
+- `profiles/router/loadout.json`：`task_query` `task_create` `task_activate` `task_check` `feed_read` `feed_archive` `ask_user_question`（`task_check` 仅收尾时按需看一次，不用于轮询等待）
 - `profiles/worker-wide/loadout.json`：`read` `bash` `edit` `write` `grep` `find` `ls` `codemode` `task_report`
 
 新增 profile 时从已有 profile 复制 `loadout.json` 并按职责改 `enabledTools`。工具名来自内置（`read` `bash` `edit` `write` `grep` `find` `ls` `powershell`）或扩展注册的（`task_query` `task_create` `task_activate` `task_check` `task_report` `feed_read` `feed_archive` `ask_user_question`）。

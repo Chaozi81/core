@@ -64,7 +64,7 @@ bin/pi-feed.sh add --trust internal --source <task-id> --task "worker 完成: ..
 2. router 的 pi-feed 扩展在 turn 边界注入【pi-feed 待处理】→ `feed_read` → 查重/建任务/分层
 3. `task_activate` → `spawn-worker.sh` 按 thread 复用 tab 与 pi 会话（活会话 `herdr agent prompt` 注入；pane 在则 `--session-id` 拉起；否则新建 tab）
 4. worker 结束调 `task_report` → `task.sh write-report` 写 report.md + done + pi-feed internal 事件
-5. router 收到 internal 事件 → `task_check` 读报告 → 汇报 → `feed_archive`
+5. router 收到 internal 事件（异步，不轮询）→ 读报告 → 汇报 → `feed_archive`
 6. 空转 thread 超 TTL（60 分钟）→ worker 的 `thread-reaper` 扩展关自己的 tab；再派任务时 `--session-id` 续回原会话
 
 详细设计见 `docs/spec/routing-design.md`。
