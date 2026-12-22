@@ -1,54 +1,68 @@
 # 任务线程与会话复用设计
 
 日期：2026-12-22
-状态：待批
+状态：待批（访谈已完成，frontier 为空）
 
 ## 意图
 
 路由层每派一个任务就在 herdr 里新建一个 tab，并给 worker 起一个全新 pi 会话。结果：tab 越堆越多占屏；后继任务（如「先定位问题 → 确认后修复」）拿不到前一个任务积累的上下文，worker 每次从零开始。
 
-本设计加入「会话线（thread）」：一条 thread = 一个 pi session + 一个可复用的 worker（tab/pane），任务挂在 thread 上串行执行。后继任务续用同一会话，上下文延续；thread 空闲一段时间后自动关闭 tab。
+本设计加入「会话线（thread）」：一条 thread = 一个 pi session + 一个可复用的 worker（tab/pane），任务挂在 thread 上。后继任务续用同一会话，上下文延续；同线程有新任务时直接注入活着的会话（pi 在运行中会把用户消息排队为 followUp，不会打断当前 turn）。pi 扩展每 5 分钟扫一次自己的空闲时间，超过 TTL 就关闭自己的 tab；下次再触发时用 `--session-id` 把会话重新拉起，历史仍在。
 
-## 目标 / 非目标
+## 目标 / 非目标 / 反目标
 
 目标：
 
 - 同一 thread 里的后继任务复用同一 pi 会话与同一 herdr tab，不新建 tab。
-- 无活跃任务的 thread 在 TTL 后自动关 tab；再次触发时用 `--session-id` 把会话重新拉起。
+- 空转的 thread 在 TTL（默认 60 分钟）后由 worker 扩展自动关 tab；再次触发时用 `--session-id` 重新拉起会话。
 - 状态仍以文件为准，thread 不依赖 herdr 的存活；文件状态机仍是唯一权威。
+- 断线自愈：worker 中途死掉，任务停在 running 时，下一次激活自动接上，不需要人工敲命令。
 
 非目标：
 
 - 不做会话分支/并行（`--fork` 以后再说）。
 - 不跨 cwd、不跨 profile 复用会话（pi 的 session 按 cwd 分组，profile 决定工具/系统提示）。
 - 不改 pi-feed、不改 report 回传通道。
+- 不做死 tab 自动清理（pi 退出后只剩 shell 的 tab 留给人工关；worker 扩展随 pi 进程消失，没人扫）。
+
+反目标：
+
+- 不给用户增加手动操作开关（`--reattach` / `--fresh` 全部删除）。
+- 不在 thread meta 里持久化 TTL 计时（纯内存，进程重启重新给满 60 分钟）。
 
 ## 约束
 
 - pi 会话按 cwd 分组存储；`--session-id <id>` 在「当前目录已存在该 id 的会话」时续用，否则新建。session id 允许字母数字 `._-`，首尾为字母数字。
-- 一个 pi 进程同一时刻只能处理一个 turn；往正在工作的会话里注入新任务会打断/串话。因此同 thread 必须串行。
+- pi 在运行中收到的用户消息（`herdr agent prompt` 注入）自动排队为 followUp，等当前 turn 结束才执行，不交错、不打断。
 - herdr 只在 `HERDR_ENV=1` 下可用；tab 可能被用户手关，pane 可能只剩空壳（agent 已退出）。
 - worker 的 system prompt/工具白名单只在会话启动时生效，续作任务沿用 thread 创建时的 profile。
+- 任务状态机不变：`queued → activated → running → done | failed | cancelled`；`reset` 把 running/failed 打回 queued。
 
 ## 方案选择
 
 考虑过三条路：
 
 1. **thread 归一：thread 复用 tab + 活会话 `herdr agent prompt` 注入，进程不在了用 `--session-id` 兜底。**（选中）
-   上下文最完整（不重启），tab 数 = 活跃 thread 数。代价是依赖 `herdr agent prompt` 的可用性，需要判断 pane 是否空闲。
+   上下文最完整（不重启），tab 数 = 活跃 thread 数。代价是依赖 `herdr agent prompt` 的可用性。
 2. **每任务重启重放：不管活着与否，都在原 tab 里 `pi --session-id` 重启。**
-   实现简单、不依赖 prompt 注入，但每次续作都要冷启动+重放整段历史，慢且丢内存态（MCP 连接等）。
+   实现简单、不依赖 prompt 注入，但每次续作都要冷启动+重放整段历史，慢且丢内存态。
 3. **后台 `--print` worker，不占 tab。**
-   屏幕最干净，但看不到实时过程，herdr 也失去 agent 状态跟踪，与现有「herdr 内 worker」模式偏离大。
+   屏幕最干净，但看不到实时过程，herdr 也失去 agent 状态跟踪，与现有「herdr in herdr」模式偏离大。
 
 ## 设计
 
 ### thread 与 task 的关系
 
-- thread 目录：`state/threads/<thread-id>/`，`thread-id` 建议等同首个任务的 task id（`t-YYYYMMDD-HHMMSS-<4hex>`）。
+- thread 目录：`state/threads/<thread-id>/`，`thread-id` 取首个任务的 task id（`t-YYYYMMDD-HHMMSS-<4hex>`）。
 - thread 的 `thread-id` 直接作为 pi 的 session id 传给 `--session-id`，不另行维护 session 文件路径（不解析 JSONL）。
-- task 的 `meta.json` 增加字段 `thread_id`。`task_create` 不传 `thread_id` 时：根任务（无 parent_id）新建 thread（thread_id = 新 task id）；带 `parent_id` 且未指定 thread 时继承父任务的 thread。
-- 一个 thread 绑定一个 profile 和一个 cwd（取首个任务的 meta）。后继任务若 cwd/profile 与 thread 不同，router 应新建 thread，而不是续用。
+- task 的 `meta.json` 增加字段 `thread_id`。
+- `task_create` 的 `thread_id` 解析规则（按序）：
+  1. 显式传 `thread_id: "new"` → 新开 thread（id = 新 task id）。
+  2. 显式传 `thread_id: <id>` → 校验 thread 存在且 cwd/profile 与任务一致；不一致直接报错，由 router 决策。
+  3. 未传且带 `parent_id` → 继承父任务的 thread；**若 cwd 或 profile 与 thread 不一致，自动新开 thread**，并在返回里带上新 thread_id 告知 router。
+  4. 未传且无 `parent_id` → 新开 thread（id = 新 task id）。
+- 返回：`task_create` 同时返回任务 id 和 thread_id。
+- 一个 thread 绑定一个 profile 和一个 cwd（取首个任务），创建后不变。
 
 ### thread 状态文件
 
@@ -58,79 +72,85 @@
 | --- | --- |
 | thread_id | 同目录名，也是 session id |
 | profile / cwd | 绑定值，创建后不变 |
-| status | `active`（有任务在跑/排队）\| `idle`（无活跃任务） |
-| current_task | 当前 running 的 task id 或 null |
-| tab_id / pane_id / agent | 最近一次使用的 herdr 资源；tab 关闭后清空（或保留 `tab_closed_at`） |
-| session_started | 是否已启动过 pi（决定首次启动是否走新建） |
-| last_used_at / last_done_at | 毫秒时间戳，TTL 判定用 |
+| status | `active`（有在途任务）\| `idle`（无在途任务）\| `tab_closed`（tab 已关，会话仍可续） |
+| tasks | 在途任务 id 列表（activated/running） |
+| tab_id / pane_id / agent | 最近一次使用的 herdr 资源；tab 关闭后清空并记 `tab_closed_at` |
+| session_started | 是否已启动过 pi（决定首任务是初启还是续作） |
+| last_used_at | 挂任务时更新（毫秒），供 `task_query {threads:true}` 展示，不用于 TTL 计时 |
 
-thread 目录同样追加 `status.log`（`ts\tevent\tnote`），事件：`created / task_attached / task_started / task_done / tab_closed / revived`。状态权威仍是最后一条事件。
+thread 目录同样追加 `status.log`（`ts\tevent\tnote`），事件：`created / task_attached / task_started / task_done / tab_closed`。
 
-### task 状态机改动
+### thread 操作入口：`bin/thread.sh`
 
-现有状态机不变。新增的约束只在 spawn 层：
-
-- 同一 thread 上只允许一个任务处于 `running`。thread.current_task 非空且进程活着时，`task_activate` 对新任务不 spawn，返回 `thread_busy`（带正在跑的任务 id），路由器可以等或告诉用户。
-- 任务 `done`/`failed`/`cancelled` 之后，thread 回到 `idle`，`current_task=null`。
+新增与 `bin/task.sh` 平级的确定性脚本：`create / get [--field] / set <id> <field> <value> / touch / log <id> <event> [--note] / list`。原子写（临时文件 + rename）、写操作加锁 `state/threads/.lock`（沿用 task.sh 的 mkdir 锁）。`spawn-worker.sh`、`router-tools`、worker 扩展都只通过它操作 thread。
 
 ### spawn-worker.sh 行为（核心改动）
 
-入口逻辑从「按任务找 tab」变成「按 thread 找 tab」：
+**删除 `--reattach`、`--fresh`、`--keep-tab`**，只保留一条自动路径。用法仍是 `spawn-worker.sh <task-id>`。
 
-1. 读 task meta（profile/cwd/thread_id），读或创建 thread meta。
-2. **续作准备**：生成 prompt 文件。若 thread 已启动过会话，prompt 开头改成「新任务，继续本会话：读 @prompt.md 的 task.md + brief.md」；否则仍是完整初始 prompt。
-3. **找活 worker**：
-   - thread 有记录 tab/pane，且 `herdr agent list` 里该 pane 的 agent 仍在：
-     - 用 `herdr agent get/wait` 确认状态是 `idle`/`done`（不 busy）；
-     - `herdr agent prompt <agent> "<读 prompt 文件的指令>"` 注入新任务，不新建 tab；
-   - pane 还在但 agent 已退出：在同一 pane 用 `pi --agent-dir <profile> --session-id <thread-id> @<prompt>` 重新拉起（`herdr agent start` 或 `pane run`）；
-   - pane 不在：`herdr tab create --label <thread-id>` → `agent start ... -- --agent-dir <profile> --session-id <thread-id> @<prompt>`。
-4. 更新 thread meta（tab/pane/agent/status=active/current_task），task 状态照常推进到 running。
+1. 读 task meta（profile/cwd/thread_id/status）和 thread meta。
+2. 状态门与自愈：
+   - `queued|activated`：正常派发。
+   - `running`（重复激活同一个任务）：查该 thread 的 pane 里 pi 是否活着；活着 → 返回 `thread_busy`（带在途任务）；已死 → 视为断线任务，自动在同一 thread 会话上重新拉起（`--session-id`，状态保持 running），不需要 reset。
+   - `done|cancelled`：拒绝。
+3. 断线自愈检查：thread 上有 `running` 但 pi 已死的任务时，看 `report.md` 是否已存在：存在就按已回传处理（补 `done` + 补发 internal 事件）；不存在则拉起会话后注入「上个任务 <id> 没回传，先查 report.md 是否存在，不存在就重做或续做并 task_report」。
+4. 组 prompt：`state/tasks/<id>/prompt.md` = task.md + brief.md + 强制回传块（与现状同）。注入文本是**短指令**：指向 prompt.md 的路径并说明「新任务 <task-id>（续作）：读该文件执行，完成后 task_report {task_id}」，不重复粘贴全文。
+5. 找 worker（按 thread）：
+   - thread 记录 pane 且 `herdr agent list` 里该 pane 的 agent 仍在 → `herdr agent prompt <thread-id> "<短指令>"` 注入，不新建 tab（agent 正在工作时 pi 自动排队 followUp）。
+   - pane 在但 agent 已退出 → 在同一 pane 用 `herdr agent start <thread-id> --kind pi --pane <pane> -- --agent-dir <profile> --session-id <thread-id> @<prompt>` 重新拉起。
+   - 无 tab / pane 不在（被关或从没建过）→ `herdr tab create --label <thread-id>` → `agent start <thread-id> --kind pi --pane <pane> -- --agent-dir <profile> --session-id <thread-id> @<prompt>`。
+   - tab label 与 herdr agent 名统一用 thread-id。
+   - 注入/拉起失败 → 任务标 `failed`，stderr 原样给 router。
+6. 更新 thread meta：tab/pane/agent、status=active、tasks 追加、session_started=true、touch；task 状态照常推进（queued→activated→running）。
+7. 首次启动与续作同一条命令（`--session-id <thread-id>`：会话已存在则续用，不存在则新建）。
 
-`--reattach`、`--fresh` 语义保留，但作用于 thread：
-- `--reattach`：thread 上当前任务还活着就复用，已死不重建 tab，只重启会话；
-- `--fresh`：忽略 thread 上已有 worker，强制新起（仍用同一 session id 续会话，除非显式 `--new-session`）。
+`SPAWN_FALLBACK=direct` 仍保留：前台直启 `pi --agent-dir <profile> --session-id <thread-id> @<prompt>`，thread 的 tab 字段为空。
 
-### 自动关 tab（TTL）
+### 自动关 tab（worker 扩展，每 5 分钟）
 
-新增 router 侧扩展 `extensions/thread-reaper.ts`（只装 router profile）：
+新增 `extensions/thread-reaper.ts`，只装 worker-wide profile：
 
-- 定时（默认 5 分钟）扫 `state/threads/*`：`status=idle` 且 `now - last_done_at > TTL`（默认 1 小时，settings/环境变量 `THREAD_TTL_MINUTES` 可配）且有 tab 记录的 thread，执行：
-  1. `herdr tab close <tab_id>`
-  2. thread 记 `tab_closed` 事件，清 tab/pane/agent 字段（保留 session_started=true）
-- 关闭前再查一次该 thread 是否有 queued/running 任务，有就跳过。
-- tab 被用户手关的情况：thread meta 的 tab 记录在下次 spawn 时探测不到，按「pane 不在」分支重建。
+- 会话启动读 `ctx.sessionManager.getSessionId()` = thread-id，在内存里记 `lastActivity = now`。
+- 每 5 分钟 tick 一次（`setInterval`，`session_shutdown` 清掉）。
+- 每次会话进入空闲（`agent_settled`，包括用户直接在该 tab 输入、被注入新任务、工具回合）更新 `lastActivity = now`。**计时只在内存，不落盘**；进程重启重新给满 60 分钟。
+- tick 时：若 `now - lastActivity > TTL` 且 `ctx.isIdle()` 且 thread meta 里没有在途任务 → `herdr tab close <自己 tab>`，`thread.sh log <id> tab_closed` 并 `set status tab_closed`、清 tab/pane/agent 字段。忙碌期间绝不关。
+- TTL 常量写在扩展文件顶部：`const THREAD_IDLE_TTL_MS = 60 * 60 * 1000;`（不读环境变量、不进 settings）。
+- 如果 pi 进程已退出（只剩 shell 的 tab），扩展随之消失，无人扫描 → 死 tab 不自动清，留人工关（已确认）。
 
 ### router 侧工具改动（`extensions/router-tools.ts`）
 
-- `task_create`：新增可选 `thread_id`；缺省按 parent 继承 / 根任务新建。返回 id 的同时返回 thread_id。
-- `task_query`：返回里带 thread 摘要（thread_id、是否 active、tab 是否还在、最后使用时间）。
-- `task_activate`：spawn 失败分支新增识别 `thread_busy`，原样返回正在跑的任务 id。
-- `task_check`：不变。
-- `router` 的 APPEND_SYSTEM.md 步骤更新：建单时说明「同一问题线的后续任务应显式传 parent_id/thread_id，以便复用会话」。
+- `task_query` 新增 `threads: true` 分支，与任务查询**互斥**（为 true 时忽略 hash/active/status/parent/id，只列 thread）：返回最近 thread 的 `thread_id、最近任务、status、last_used_at、profile、cwd、tab 是否还在`。现有 `hash` / `active` / `status` / `parent` / `id` 行为原样保留，`id` 详情里带 `thread_id`。
+- `task_create`：新增可选 `thread_id`（普通 id 或 `"new"`），按上述解析规则；返回 id + thread_id。
+- `task_activate`：对已是 `running` 的任务，若 worker 活着返回 `thread_busy`（带在途任务 id）；`spawn` 的 `failed` 分支原有 reset 逻辑保留；错误提示去掉 `--reattach` 字样。
+- `task_check`：不变。工具列表和 `profiles/router/loadout.json` 不变（`task_query` 已在白名单）。
+- `profiles/router/APPEND_SYSTEM.md` 更新：建单时「同一问题线的后续任务显式传 `parent_id`（自动继承 thread）或按 `task_query {threads:true}` 选 `thread_id`；要并行另起传 `"new"`」。
 
 ### worker 侧提示词
 
-`worker-wide/APPEND_SYSTEM.md` 的「读单」改为：prompt 里写明是新任务还是续作；续作时只需读新的 task.md/brief.md，之前上下文已在本会话中。回传仍是 `task_report`，但 `task_id` 换成新任务 id。
+`profiles/worker-wide/APPEND_SYSTEM.md` 的「读单」改为：prompt 写明是新任务还是续作；续作时之前上下文已在本会话中，只需读新的 task.md/brief.md；回传仍是 `task_report`，`task_id` 用新任务 id。
 
-### 其它考虑
+### 需要同步清理的旧文档/提示
 
-- `--session-id` 与 `--agent-dir` 组合：会话落在 `<profile>/sessions/` 下，同一 profile 内 id 不冲突；thread-id 全局唯一。
-- 若 herdr 不可用（`SPAWN_FALLBACK=direct`）：仍然每任务前台起 pi，`--session-id` 续会话，thread 的 tab 字段为空。
-- 首次启动用 `--session-id <thread-id>`：目录里没有该 id 的会话时 pi 会新建，所以首次和续作可以是同一条命令。
+`docs/spec/routing-design.md`、`README.md`、`.pi/prompts/Core_init.md` 里 `--reattach` / `--fresh` / `--keep-tab` 的描述全部删除，改为 thread 自动流程说明；`profiles/README.md` 若有涉及也同步。
 
 ## 留给实现者决定
 
-- thread meta 的具体字段命名和 `status.log` 事件名。
-- prompt 注入文本用短指令（「读 @<prompt_windows_path>」）还是整段粘贴；优先短指令，避免重复入会话。
-- `thread-reaper` 触发方式（router 扩展内定时器 vs 独立脚本 cron）。
-- 是否给 tab label 加前缀区分 thread 与任务（如 `th:<id>`）。
+- thread meta 的精确字段命名与 `status.log` 事件名（本文件已给建议）。
+- 注入短指令的具体措辞与路径转义（Windows 路径空格/反斜杠）。
+- `herdr agent prompt` 是否带 `--wait`（正在工作时应只确认提交成功，不等待 turn 结束）。
+- 断线自愈里「补 done + 补发 internal 事件」的幂等写法。
+- `thread-reaper.ts` 的单位：每个 worker pi 自己扫自己（推荐，因为只有它知道自己的空闲态）。
 
 ## 实现顺序（建议）
 
-1. `bin/thread.sh`（或 task.sh 增加 thread 子命令）：thread 建/读/更新/事件，单测。
-2. `task.sh create` 支持 `--thread`，`meta.json` 写 `thread_id`。
-3. `spawn-worker.sh` 改成按 thread 复用 tab + `--session-id` 续作 + 活会话 prompt 注入；保留 `--reattach/--fresh`。
-4. `router-tools.ts` 传 `thread_id`、返回 thread 信息、识别 `thread_busy`。
-5. `thread-reaper.ts` + router loadout/settings 注册 + APPEND_SYSTEM 更新。
-6. 端到端：定位任务 done → 新任务续作同一 tab/会话不建新 tab → 放 1 小时（或调小 TTL）tab 自动关 → 再触发同线程任务，tab 重建且会话历史仍在。
+1. `bin/thread.sh`：thread 建/读/改/事件 + 原子写 + 锁。
+2. `bin/task.sh create` 支持 `--thread`（`new` / 显式 id / 继承 / 自动），`meta.json` 写 `thread_id`；`router-tools.ts` 接上 `thread_id` 解析与报错。
+3. `bin/spawn-worker.sh`：删 `--reattach/--fresh/--keep-tab`，改成按 thread 复用 tab + 活会话注入 + `--session-id` 兜底 + 断线自愈。
+4. `extensions/thread-reaper.ts` + `profiles/worker-wide/settings.json` 注册（loadout 不变）。
+5. `router-tools.ts` 的 `task_query {threads:true}`；router / worker 的 APPEND_SYSTEM 与旧文档清理。
+6. 端到端验证：
+   - 任务 A（定位）done → 挂 root 新任务 B 显式续用 thread → 同一 tab 同一会话注入，无新 tab，B 能引用 A 的结论。
+   - 同一 thread 激活 B 时 A 还在 working → B 作为 followUp 排队，A 不被中断。
+   - 杀掉 pi 进程 → 激活新任务自动 `--session-id` 拉起、历史仍在。
+   - 置短 TTL（如改常量后临时验证）→ 空闲到时 tab 自动关、thread 记 `tab_closed`；再次挂任务 → 新建 tab 并续会话，历史仍在。
+   - 显式 `thread_id` 与 cwd/profile 不一致 → 报错；继承的不一致 → 自动新开 thread 并在返回里给出。
