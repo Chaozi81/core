@@ -118,8 +118,8 @@ allowed_transition() { # from, event
   case "$ev" in
     cancelled) return 0 ;;
     queued)    [ "$from" = "any" ] || [ "$from" = "queued" ] || [ "$from" = "failed" ] || [ "$from" = "running" ] && return 0 ;;
-    done)      [ "$from" = "running" ] && return 0 ;;
-    failed)    [ "$from" = "activated" ] || [ "$from" = "running" ] && return 0 ;;
+    done)      [ "$from" = "running" ] || [ "$from" = "activated" ] && return 0 ;;
+    failed)    [ "$from" = "activated" ] || [ "$from" = "running" ] || [ "$from" = "queued" ] && return 0 ;;
     reset)     [ "$from" = "running" ] || [ "$from" = "failed" ] && return 0 ;;
     activated) [ "$from" = "queued" ] && return 0 ;;
     running)   [ "$from" = "activated" ] && return 0 ;;

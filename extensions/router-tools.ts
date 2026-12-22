@@ -123,7 +123,7 @@ export default function (pi: ExtensionAPI) {
       kind: StringEnum(["wide", "narrow"] as const),
       task: Type.String({ description: "任务原始描述（写入 task.md）" }),
       brief: Type.String({
-        description: "给 worker 的简报：目标、验收标准、报告路径、边界。写入 brief.md",
+        description: "给 worker 的简报：目标、验收标准、报告路径；不写边界/范围约束，范围由 worker 自己判断。写入 brief.md",
       }),
       profile: Type.Optional(StringEnum(["worker-wide"] as const)),
       parent_id: Type.Optional(Type.String({ description: "挂到父任务下" })),

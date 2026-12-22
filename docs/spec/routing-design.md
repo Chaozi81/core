@@ -15,7 +15,7 @@ router 只持有任务工具和事件工具；worker 只持有自己那类活需
 
 1. **收单** — router 的事件入口是 pi-feed：注入【pi-feed 待处理】→ `feed_read` 读正文；用户直接输入走同一套逻辑。
    查重：`task_query {hash}`；无命中再 `task_query {active:true}` 拿活跃任务，由 router 判断复用、挂父任务、还是新建。分层：设计、多文件、调研 → wide；单点修复、明确改法 → narrow（kind 仅作标签，均派给 worker-wide）。
-   **完活标准**：任务有 id，或明确落到已有任务（父子关系已 link）；brief.md 已写目标、验收标准、报告路径、边界。
+   **完活标准**：任务有 id，或明确落到已有任务（父子关系已 link）；brief.md 已写目标、验收标准、报告路径（不写边界/范围约束，范围由 worker 自己判断）。
 2. **派发** — `task_activate {id}`：`set-status activated` → `spawn-worker.sh <id>` → `running`。spawn 失败回 `failed`，stderr 给用户。
    **完活标准**：spawn 返回 `ok:true`。
 3. **回传** — worker 结束前写 `report.md`，跑 `task.sh write-report <id> --file report.md`。这条命令一次做完落盘、`done` 事件、pi-feed internal 事件（唯一回传通道）。
@@ -31,7 +31,7 @@ router 只持有任务工具和事件工具；worker 只持有自己那类活需
 | --- | --- | --- |
 | meta.json | task.sh | id, parent_id, kind, profile, status, hash, source, cwd, children[] |
 | task.md | task.sh | 原始任务描述，创建后不变 |
-| brief.md | router | 简报：目标、验收标准、报告路径、边界 |
+| brief.md | router | 简报：目标、验收标准、报告路径（不写边界，范围归 worker） |
 | report.md | worker | 做了什么 / 结论与产出 / 验证证据 / 遗留风险 |
 | status.log | task.sh | 追加式 `ts\tevent\tnote` |
 
