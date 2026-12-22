@@ -8,9 +8,11 @@
 | --- | --- |
 | `bin/start-router.sh` | 启动路由层（固定 `--agent-dir profiles/router`，`--no-context-files`） |
 | `bin/task.sh` | 任务表唯一读写入口（文件状态机：create/query/list/set-status/write-report/feed-report） |
-| `bin/spawn-worker.sh` | 为任务起 worker（herdr tab 内 pi；`--reattach` 重起、`--fresh` 强制新建） |
+| `bin/spawn-worker.sh` | 为任务派 worker（按 thread 复用 tab + pi 会话：活会话注入 / `--session-id` 重启 / 新建 tab） |
+| `bin/thread.sh` | 会话线（thread）唯一读写入口（`state/threads/<id>/`；thread id = pi session id） |
 | `bin/pi-feed.sh` | 转发到 `extensions/pi-feed/bin/pi-feed.sh`（事件源 CLI） |
-| `extensions/router-tools.ts` | router 的任务工具：task_query / task_create / task_activate / task_check |
+| `extensions/router-tools.ts` | router 的任务工具：task_query（含 `threads:true`）/ task_create / task_activate / task_check |
+| `extensions/thread-reaper.ts` | worker 空闲收尾：空转超 60 分钟自动关自己的 tab（每 5 分钟扫） |
 | `extensions/state-reporter.ts` | worker 的 task_report 工具（写 report.md + done + pi-feed internal 事件） |
 | `extensions/pi-feed/` | 事件源实现 + pi-feed 扩展（仅 router 加载） |
 | `extensions/pi-self/` | `/loadout` 工具/技能 loadout 管理 + 启动预设链 + 工具定义覆盖（源码、测试、文档、LICENSE、package.json 全部归 core git 管理；`~/.pi/agent/extensions/pi-self` 是指向此目录的符号链接） |
@@ -20,7 +22,8 @@
 | `docs/spec/routing-design.md` | 设计文档 |
 | `docs/demand/routing-requirements.md` | 需求来源 |
 | `profiles/README.md` | 如何新建/定制 profile |
-| `state/tasks/<id>/` | 任务状态：meta.json / task.md / brief.md / report.md / status.log（gitignored） |
+| `state/tasks/<id>/` | 任务状态：meta.json（含 thread_id）/ task.md / brief.md / report.md / status.log（gitignored） |
+| `state/threads/<id>/` | 会话线：meta.json / status.log（gitignored；id = pi session id） |
 | `tmp/` | 临时文件（gitignored） |
 
 ## 三层
@@ -59,9 +62,10 @@ bin/pi-feed.sh add --trust internal --source <task-id> --task "worker 完成: ..
 
 1. 外部事件经 `pi-feed add` 写入 DB（默认 `~/.pi/agent/pi-feed.db`，`PI_FEED_DB` 可覆盖）
 2. router 的 pi-feed 扩展在 turn 边界注入【pi-feed 待处理】→ `feed_read` → 查重/建任务/分层
-3. `task_activate` → `spawn-worker.sh` 在 herdr tab 起 `pi --agent-dir profiles/worker-*`
+3. `task_activate` → `spawn-worker.sh` 按 thread 复用 tab 与 pi 会话（活会话 `herdr agent prompt` 注入；pane 在则 `--session-id` 拉起；否则新建 tab）
 4. worker 结束调 `task_report` → `task.sh write-report` 写 report.md + done + pi-feed internal 事件
 5. router 收到 internal 事件 → `task_check` 读报告 → 汇报 → `feed_archive`
+6. 空转 thread 超 TTL（60 分钟）→ worker 的 `thread-reaper` 扩展关自己的 tab；再派任务时 `--session-id` 续回原会话
 
 详细设计见 `docs/spec/routing-design.md`。
 

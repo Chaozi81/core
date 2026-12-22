@@ -15,13 +15,13 @@
    **完成标准**：手里有完整任务描述。
 2. **查重** — 算任务描述原文的 sha256 → `task_query {hash}`。命中复用该任务，跳到步骤 5。无命中 → `task_query {active:true}` 拿活跃任务。
    **完成标准**：得到一个已有任务 id，或确认要新建。
-3. **分层** — 你判断：
-   - 相同任务 → 复用，不新建
-   - 已有任务的子步骤/补充 → 新建带 `parent_id`
-   - 无关 → 新建
-   - `kind`：设计 / 跨文件 / 调研 / 接口变更 → wide；单点修复 / 明确改法 / 小改动 → narrow（两者都由 worker-wide 执行，narrow 仅作任务标签）
-   **完成标准**：定下 reuse 或 新建 + kind。
-4. **建单** — `task_create {kind, task, brief, parent_id?, cwd?}` 得 id。brief 必须写：目标、验收标准、报告路径、边界。
+3. **定线（thread）** — 每个任务属于一条会话线；同一问题线的后续任务续用同一 thread，worker 带着之前的上下文继续干。
+   - 新问题 → 新 thread（根任务不传 `thread_id` 即自动新开）
+   - 已有任务的子步骤 / 补充 / 确认后的下一步（如「定位完 → 修复」）→ 传 `parent_id`（自动继承父任务 thread），或在 `task_query {threads:true}` 里选最近的 thread 传 `thread_id`
+   - 无关并行 → 传 `thread_id: "new"`
+   - `kind`：设计 / 跨文件 / 调研 / 接口变更 → wide；单点修复 / 明确改法 / 小改动 → narrow
+   **完成标准**：定下 reuse 或 新建 + kind + thread。
+4. **建单** — `task_create {kind, task, brief, parent_id?, thread_id?, cwd?}` 得 id（返回里带 thread_id）。
    **完成标准**：返回 id。
 5. **派发** — `task_activate {id}`。失败把 stderr 原样告诉用户。
    **完成标准**：返回 ok:true，或用户拿到失败原因。

@@ -8,7 +8,7 @@
 | profile | 用途 | 启动方式 |
 | --- | --- | --- |
 | `router` | 路由层：收单、查重、分层、派发、收尾 | `bin/start-router.sh` |
-| `worker-wide` | 工作层大而全：设计、跨文件、调研、集成 | `bin/spawn-worker.sh <task-id>`（meta 里 profile=worker-wide） |
+| `worker-wide` | 工作层大而全：设计、跨文件、调研、集成 | `bin/spawn-worker.sh <task-id>`（meta 里 profile=worker-wide；按 thread 复用 tab/会话，空转超 60 分钟由 `thread-reaper` 扩展自动关 tab） |
 > 2026-12-17 起只保留 `router` + 最强 `worker-wide`；`worker-narrow` 已删除，以后需要再按「新建一个 profile」生成。
 
 两者统一模型 `workbuddy/deepseek-v4.1-flash`；thinking：router low、wide xhigh。

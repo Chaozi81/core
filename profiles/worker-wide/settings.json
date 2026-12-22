@@ -6,6 +6,7 @@
   "hideThinkingBlock": true,
   "extensions": [
     "../../extensions/state-reporter.ts",
+    "../../extensions/thread-reaper.ts",
     "../../extensions/pi-self/index.ts"
   ]
 }

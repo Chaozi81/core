@@ -30,7 +30,7 @@
 
 6. **启动与重启**
    - 提供启动 router 层的脚本（`bin/start-router.sh`）
-   - worker 会话关闭后支持再次启动（`spawn-worker.sh --reattach`）
+   - worker 会话关闭后支持再次启动（自动流程：同 thread 复用会话/tab，无手动开关）
 
 7. **文档**
    - `docs/` 分 `demand/`（需求）与 `spec/`（设计）

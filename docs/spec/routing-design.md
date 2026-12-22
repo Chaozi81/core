@@ -56,18 +56,18 @@ task.sh 命令：`create / query / list / get / set-status / set-profile / link-
 
 - 两 profile 在 `~/.pi/profiles/`，骨架在 `core/profiles/`；auth.json、models.json 从 `~/.pi/agent/` 复制或硬链接。
 - `bin/start-router.sh`：固定 `--agent-dir <profiles>/router --no-context-files`，其余参数透传。
-- `bin/spawn-worker.sh <id>`：读 meta → 组 prompt（task.md + brief.md + 回传指令块 → prompt.md）→ herdr tab（label = task-id）→ `pi --agent-dir <profile>` @prompt.md → 输出单行 JSON。`SPAWN_FALLBACK=direct` 前台直启。
+- `bin/spawn-worker.sh <id>`：读 task/thread meta → 组 prompt（task.md + brief.md + 回传块 → prompt.md）→ **按 thread 找 worker**：pane 里 pi 活着就 `herdr agent prompt` 注入短指令（不新建 tab，pi 自动排 followUp）；pane 在但 pi 已退就用 `herdr agent start --session-id <thread-id>` 同 pane 拉起；tab 不在就 `tab create --label <thread-id>` 再 `agent start --session-id <thread-id>`。`SPAWN_FALLBACK=direct` 前台直启。
+- thread id = pi session id（`--session-id`），task meta 的 `thread_id` 指向它；`bin/thread.sh` 是 thread 目录（`state/threads/<id>/`）的唯一读写入口；`task_query {threads:true}` 给 router 列可续线程。
 
-### 接管
+### 接管 / 自愈
 
-状态权威在文件，不在会话，所以 worker 会话关掉也能接上。
+状态权威在文件，不在会话。
 
-- `spawn-worker.sh <id> --reattach`：按 tab label（= task-id）查 herdr；pane 里还有 pi 就复用，已死就关死 tab（`--keep-tab` 保留）再起 pi，状态保持 running。
-- `--fresh`：跳过 running 门，强制新建（旧 worker 不杀）。
-- 想重派：`task.sh set-status <id> reset` 回 queued 再正常启动。
+- 没有 `--reattach`/`--fresh`/`--keep-tab`：spawn 一条自动路径。
+- 任务停在 `running` 而 pane 里 pi 已死：下次 `task_activate` 自动接上（有 `report.md` 补 `done` + 补发送 internal；没报告则同 thread 会话拉起续做）。
+- 任务 `running` 且 pi 活着：返回 `thread_busy`。
+- 空转 thread 超 TTL（worker 扩展 `extensions/thread-reaper.ts`，常量 60 分钟，每 5 分钟扫）：worker 自己 `herdr tab close` 自己的 tab，thread 记 `tab_closed`；下次再挂任务时新开 tab 但 `--session-id` 续回原会话。
 - 终态 done/cancelled 拒绝启动。
-
-重起的 worker 看到已有 report.md 就读它续作或覆盖重写。
 
 ## 事件源 pi-feed
 
@@ -92,4 +92,4 @@ task.sh 命令：`create / query / list / get / set-status / set-profile / link-
 4. `spawn-worker.sh` — 已写，待与 task.sh 联调。
 5. `extensions/router-tools.ts` — 完活：router 五个工具可调。
 6. `context/*/SYSTEM.md` — 完活：三份提示落到 profile。
-7. 端到端 — 完活：外部事件 → narrow → wide → 挂父任务 → 杀 worker → `--reattach` 重启并收尾。
+7. 端到端 — 完活：外部事件 → narrow → wide → 挂父任务 → 杀 worker → 自动自愈并收尾。

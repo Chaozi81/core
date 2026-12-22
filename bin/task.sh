@@ -4,6 +4,7 @@
 # 用法: task.sh <命令> [参数...]
 #   create --task-file <path> [--kind wide|narrow] [--profile <name>]
 #          [--hash <sha256>] [--parent <id>] [--cwd <path>] [--source <s>]
+#          [--thread <id|new>]  指定会话线：new=新开；缺省含 parent 则继承父任务 thread（cwd/profile 不一致时自动新开）
 #   query --hash <sha256>            命中 active 任务: 输出 id<TAB>status, 退出 0; 无命中退出 1
 #   list [--status <s>] [--parent <id>] [--active]   输出 JSON 行
 #   get <id> [--field <name>]        默认输出 meta.json 原文
@@ -25,11 +26,16 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TASK_ROOT="${TASK_ROOT:-$ROOT/state/tasks}"
+THREAD_ROOT="${THREAD_ROOT:-$ROOT/state/threads}"
 LOCK_DIR="$TASK_ROOT/.lock"
 LOCK_TIMEOUT="${LOCK_TIMEOUT:-2}"
 FEED_SH="$ROOT/bin/pi-feed.sh"
+THREAD_SH="$ROOT/bin/thread.sh"
+export TASK_ROOT THREAD_ROOT
 
-usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+to_win() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+
+usage() { sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 die() { echo "task.sh: $*" >&2; exit 1; }
 die_usage() { echo "task.sh: $*" >&2; usage >&2; exit 2; }
 
@@ -123,7 +129,7 @@ allowed_transition() { # from, event
 
 # --- 子命令 -----------------------------------------------------------------
 cmd_create() {
-  local task_file="" kind="narrow" profile="" hash="" parent="" cwd="" source=""
+  local task_file="" kind="narrow" profile="" hash="" parent="" cwd="" source="" thread_arg=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --task-file) task_file="$2"; shift 2 ;;
@@ -133,6 +139,7 @@ cmd_create() {
       --parent) parent="$2"; shift 2 ;;
       --cwd) cwd="$2"; shift 2 ;;
       --source) source="$2"; shift 2 ;;
+      --thread) thread_arg="$2"; shift 2 ;;
       *) die_usage "create: 未知参数 $1" ;;
     esac
   done
@@ -153,6 +160,38 @@ cmd_create() {
   [ -n "$parent" ] && require_task "$parent"
 
   local id; id="$(new_id)"
+
+  # --- thread 解析（规则见 docs/spec/2026-12-22-thread-session-reuse-design.md） ---
+  local thread_id="" thread_note="new"
+  thread_owner_field() { "$THREAD_SH" get "$2" --field "$1" 2>/dev/null || true; }
+  if [ "$thread_arg" = "new" ]; then
+    thread_id="$id"; thread_note="new"
+  elif [ -n "$thread_arg" ]; then
+    [ -d "$THREAD_ROOT/$thread_arg" ] || die "thread 不存在: $thread_arg"
+    local tprof tcwd
+    tprof="$(thread_owner_field profile "$thread_arg")"
+    tcwd="$(thread_owner_field cwd "$thread_arg")"
+    [ "$tprof" = "$profile" ] || die "thread $thread_arg 的 profile=$tprof 与任务 profile=$profile 不一致"
+    [ "$(to_win "$tcwd")" = "$(to_win "$cwd")" ] || die "thread $thread_arg 的 cwd=$tcwd 与任务 cwd=$cwd 不一致"
+    thread_id="$thread_arg"; thread_note="explicit"
+  elif [ -n "$parent" ]; then
+    local pth; pth="$(meta_get "$parent" thread_id)"
+    if [ -z "$pth" ] || [ ! -d "$THREAD_ROOT/$pth" ]; then
+      thread_id="$id"; thread_note="new_no_parent_thread"
+    else
+      local tprof tcwd
+      tprof="$(thread_owner_field profile "$pth")"
+      tcwd="$(thread_owner_field cwd "$pth")"
+      if [ "$tprof" = "$profile" ] && [ "$(to_win "$tcwd")" = "$(to_win "$cwd")" ]; then
+        thread_id="$pth"; thread_note="inherited"
+      else
+        thread_id="$id"; thread_note="new_mismatch"
+      fi
+    fi
+  else
+    thread_id="$id"; thread_note="new"
+  fi
+
   local dir; dir="$(task_dir "$id")"
   mkdir -p "$dir" || die "无法创建任务目录: $dir"
   printf '%s' "$body" > "$dir/task.md"
@@ -160,13 +199,17 @@ cmd_create() {
   local created; created="$(now_ms)"
   node -e '
     const fs=require("fs");
-    const [id,dir,kind,profile,hash,parent,cwd,source,created]=process.argv.slice(1);
-    const meta={id,parent_id:parent||null,kind,profile,status:"queued",hash,source,cwd,
+    const [id,dir,kind,profile,hash,parent,cwd,source,created,threadId,threadNote]=process.argv.slice(1);
+    const meta={id,parent_id:parent||null,thread_id:threadId,thread_note:threadNote,kind,profile,status:"queued",hash,source,cwd,
       created_at:Number(created),updated_at:Number(created),children:[]};
     fs.writeFileSync(dir+"/meta.json", JSON.stringify(meta,null,2));
     fs.writeFileSync(dir+"/status.log", created+"\tqueued\tcreated\n");
-  ' "$id" "$dir" "$kind" "$profile" "$hash" "$parent" "$cwd" "$source" "$created" \
+  ' "$id" "$dir" "$kind" "$profile" "$hash" "$parent" "$cwd" "$source" "$created" "$thread_id" "$thread_note" \
     || { rm -rf "$dir"; die "写 meta 失败"; }
+
+  # --- thread 落盘（新建或挂到已有） ---
+  "$THREAD_SH" create --id "$thread_id" --task "$id" --profile "$profile" --cwd "$cwd" >/dev/null \
+    || die "thread 落盘失败: $thread_id"
 
   if [ -n "$parent" ]; then
     P="$(task_dir "$parent")" C="$id" node -e '
@@ -314,7 +357,11 @@ cmd_write_report() {
   done
   require_task "$id"
   [ -f "$file" ] || die "报告文件不存在: $file"
-  cp "$file" "$(task_dir "$id")/report.md" || die "写 report 失败"
+  local dest
+  dest="$(task_dir "$id")/report.md"
+  if [ "$(cd "$(dirname "$file")" && pwd -W 2>/dev/null || pwd)/$(basename "$file")" != "$(cd "$(dirname "$dest")" && pwd -W 2>/dev/null || pwd)/$(basename "$dest")" ]; then
+    cp "$file" "$dest" || die "写 report 失败"
+  fi
   local st; st="$(current_status "$id")"
   case "$st" in
     done) ;;

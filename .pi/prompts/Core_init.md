@@ -10,7 +10,7 @@ argument-hint: "[--check-only]"
 1. **查环境** — 确认 `node --version >= 22`、`pi --version`、`git --version`、`bash --version` 可用；在 Windows 上确认 Git Bash 位于 `C:/Program Files/Git/bin/bash.exe`。
    **完成标准**：四项都有输出，缺项列出缺什么。
 
-2. **查仓库** — `ls bin profiles extensions`，确认 `bin/task.sh`、`bin/start-router.sh`、`bin/spawn-worker.sh`、`bin/pi-feed.sh`、`extensions/pi-feed/bin/pi-feed.sh` 可执行（`test -x`；缺则 `chmod +x`），`profiles/{router,worker-wide}/settings.json` 与 `APPEND_SYSTEM.md` 存在。
+2. **查仓库** — `ls bin profiles extensions`，确认 `bin/task.sh`、`bin/thread.sh`、`bin/start-router.sh`、`bin/spawn-worker.sh`、`bin/pi-feed.sh`、`extensions/pi-feed/bin/pi-feed.sh` 可执行（`test -x`；缺则 `chmod +x`），`profiles/{router,worker-wide}/settings.json` 与 `APPEND_SYSTEM.md` 存在。
    **完成标准**：文件齐全且可执行；缺的补或报。
 
 3. **接 auth / models / 运行态文件** — 从 `~/.pi/agent/` 为每个 profile（router、worker-wide）建**硬链接**（`ln -f`，同分区失败则 `cp`）到 `profiles/<name>/`，并同步到 `.pi/`，四份文件：
@@ -23,10 +23,10 @@ argument-hint: "[--check-only]"
    **同步模型**：读取 `~/.pi/agent/settings.json` 的 `defaultProvider` / `defaultModel`，把 `profiles/*/settings.json` 与 `.pi/settings.json` 的这两项统一改成同样的值（保留各 profile 原有的 `defaultThinkingLevel`、`extensions` 等字段，只改模型两项）。用 `node -e` 读写 JSON，避免手改格式。
    **完成标准**：每个 profile 与 `.pi/` 下各有上述四份文件且与源同 inode（`stat -c %i` 或 `ls -li` 验证）；`profiles/*/settings.json` 与 `.pi/settings.json` 的 `defaultProvider` / `defaultModel` 全部等于 `~/.pi/agent/settings.json` 的值；`pi --agent-dir <profile> --list-models` 能列出模型。
 
-4. **建状态目录** — `mkdir -p state/tasks tmp`，确认 `.gitignore` 覆盖 `state/`、`tmp/`、`.pi/auth.json`、`.pi/models.json`、`.pi/models-store.json`、`.pi/jobs.json`、`profiles/*/auth.json`、`profiles/*/models.json`、`profiles/*/models-store.json`、`profiles/*/jobs.json`、`profiles/*/sessions/`。
+4. **建状态目录** — `mkdir -p state/tasks state/threads tmp`，确认 `.gitignore` 覆盖 `state/`、`tmp/`、`.pi/auth.json`、`.pi/models.json`、`.pi/models-store.json`、`.pi/jobs.json`、`profiles/*/auth.json`、`profiles/*/models.json`、`profiles/*/models-store.json`、`profiles/*/jobs.json`、`profiles/*/sessions/`。
    **完成标准**：目录存在、git status 不显示敏感文件。
 
-5. **自检任务表** — `bin/task.sh create --kind narrow --task-file <临时文件> --source init` → `get` → `set-status activated` → `set-status running` → `set-status done` 不报错（done 需先 write-report，可跳过）。
+5. **自检任务表** — `bin/task.sh create --kind narrow --task-file <临时文件> --source init` → `get`（看 `thread_id`）→ `bin/thread.sh get <thread_id>` → `set-status activated` → `set-status running` 不报错。
    **完成标准**：create 返回任务 id，get 输出 meta.json。
 
 6. **报告** — 列出已完成的步骤与任何缺口（缺 auth、缺 herdr 等）。不要自动启动 `bin/start-router.sh`，除非用户要求。
